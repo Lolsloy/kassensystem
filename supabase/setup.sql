@@ -252,7 +252,7 @@ revoke execute on function public.kasse_icon_use(text) from public, anon, authen
 grant execute on function public.kasse_icon_use(text) to service_role;
 
 -- Bestellungen: Kunden bestellen über den Link #bestellen/<Stand>, ohne Stand-Code.
--- Sie melden sich nur mit Vor- und Nachnamen an. Preis, Vorrat und die 10 € pro Bestellung prüft immer die Datenbank, nie das Handy des Kunden.
+-- Sie melden sich nur mit Vor- und Nachnamen an. Preis und Vorrat prüft immer die Datenbank, nie das Handy des Kunden.
 -- Eine Bestellung bucht sofort einen Verkauf „auf Konto“; abgelehnt oder abgesagt wird er storniert.
 -- Von außen sichtbar sind nur Name, Preis und Bild der Artikel, nie Einkaufspreise, Verkäufe, Schulden oder andere Personen.
 create or replace function public.kasse_fold(p text) returns text
@@ -403,7 +403,6 @@ begin
       || case when v_off > 0 then jsonb_build_object('off', v_off, 'offer', p->'offer') else '{}'::jsonb end);
   end loop;
   if v_total <> p_total then raise exception 'price_changed'; end if;
-  if v_total > 1000 then raise exception 'order_too_big'; end if;
   select count(*) + 1 into v_no from public.kasse_rows where stand_id = p_stand and kind = 'order' and (data->>'ts')::numeric >= v_day;
   perform public.kasse_put(p_stand, v_sale, 'sale', jsonb_build_object('ts', v_now, 'lines', v_lines, 'total', v_total, 'pay', 'tab', 'personId', p_person));
   perform public.kasse_put(p_stand, p_id, 'order', jsonb_strip_nulls(jsonb_build_object('ts', v_now, 'no', v_no, 'personId', p_person, 'name', w->'name', 'saleId', v_sale, 'lines', v_lines, 'total', v_total,

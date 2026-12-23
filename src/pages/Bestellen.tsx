@@ -9,13 +9,12 @@ import { Count, Empty, Field, Modal, Pic, Seg, toast } from '../ui/base'
 import { ding, STATUS } from '../ui/Orders'
 
 // Seite für Kunden. Sie kennt nur den Link des Standes, nie den Stand-Code. Geprüft und gerechnet wird in der Datenbank.
-const MAX = 1000
 const says: Record<string, string> = {
   no_shop: 'Diesen Stand gibt es nicht mehr. Frag am Stand nach dem neuen Link.', bad_name: 'Bitte gib deinen Vornamen und Nachnamen ein, ohne Zahlen.',
   name_unknown: 'Diesen Namen kennen wir noch nicht. Bist du neu? Dann tippe oben auf „Ich bin neu“.', name_taken: 'Diesen Namen gibt es schon. Bist du das? Dann tippe oben auf „Anmelden“.',
   shop_closed: 'Der Stand nimmt gerade keine Bestellungen an.', too_busy: 'Gerade melden sich sehr viele an. Sag am Stand Bescheid.', no_person: 'Bitte melde dich noch mal an.',
   too_many_open: 'Du hast schon 5 offene Bestellungen. Hol erst eine ab.', item_gone: 'Etwas davon gibt es nicht mehr. Schau noch mal nach.', sold_out: 'Davon ist nicht mehr genug da. Nimm etwas weniger.',
-  price_changed: 'Ein Preis hat sich gerade geändert. Schau kurz drüber und bestelle noch mal.', order_too_big: 'Eine Bestellung geht nur bis 10 €.', too_late: 'Deine Bestellung ist schon in Arbeit. Sag am Stand Bescheid.', bad_order: 'Diese Bestellung gibt es nicht.',
+  price_changed: 'Ein Preis hat sich gerade geändert. Schau kurz drüber und bestelle noch mal.', too_late: 'Deine Bestellung ist schon in Arbeit. Sag am Stand Bescheid.', bad_order: 'Diese Bestellung gibt es nicht.',
 }
 const known = (e: unknown) => Object.keys(says).find(k => String((e as Error)?.message).includes(k))
 const say = (e: unknown) => says[known(e) ?? ''] ?? 'Keine Verbindung. Bitte prüfe dein Internet und versuch es noch mal.'
@@ -86,7 +85,7 @@ function Menu({ stand, shop, me, who, off, onOut, reload }: { stand: string; sho
   const lines = shop.items.filter(i => cart[i.id]).map(i => ({ i, n: cart[i.id] })), total = lines.reduce((a, l) => a + l.i.price * l.n, 0), pieces = lines.reduce((a, l) => a + l.n, 0)
   const list = shop.items.filter(i => !cat || i.categoryId === cat), rank = (i: ShopItem) => { const n = shop.categories.findIndex(c => c.id === i.categoryId); return n < 0 ? 999 : n }
   if (!cat) list.sort((a, b) => rank(a) - rank(b))
-  const why = (i: ShopItem) => (i.left !== null && (cart[i.id] ?? 0) >= i.left ? (i.left ? `Es sind nur noch ${i.left} da.` : 'Das ist gerade ausverkauft.') : total + i.price > MAX ? `Eine Bestellung geht bis ${money(MAX, true)}.` : '')
+  const why = (i: ShopItem) => (i.left !== null && (cart[i.id] ?? 0) >= i.left ? (i.left ? `Es sind nur noch ${i.left} da.` : 'Das ist gerade ausverkauft.') : (cart[i.id] ?? 0) >= 50 ? 'Mehr als 50 Stück gehen nicht auf einmal.' : '')
   const more = (i: ShopItem) => { const no = why(i); if (no) return toast(no, { bad: true }); oid.current = ''; setCart(c => ({ ...c, [i.id]: (c[i.id] ?? 0) + 1 })) }
   const less = (i: ShopItem) => { oid.current = ''; setCart(c => ({ ...c, [i.id]: Math.max(0, (c[i.id] ?? 0) - 1) })) }
   const order = async () => {
@@ -120,10 +119,10 @@ function Menu({ stand, shop, me, who, off, onOut, reload }: { stand: string; sho
       <ul className="rows">{lines.map(({ i, n }) => <li key={i.id}><Pic look={i} name={i.name} size={40} /><div className="grow"><b>{i.name}</b><small>{money(i.price * n)}</small></div>
         <div className="step"><button className="soft" aria-label={`${i.name} weniger`} onClick={() => less(i)}><Minus size={16} /></button><span>{n}</span><button className="soft" aria-label={`${i.name} mehr`} onClick={() => more(i)}><Plus size={16} /></button></div></li>)}</ul>
       <Field label="Notiz" hint="Kann leer bleiben."><textarea rows={2} maxLength={200} value={note} onChange={e => { oid.current = ''; setNote(e.target.value) }} placeholder="z. B. bitte ohne Käse, mit extra Soße" /></Field>
-      <div className="pay-sum"><span>Summe<small>höchstens {money(MAX, true)}</small></span><strong>{money(total)}</strong></div>
+      <div className="pay-sum"><span>Summe</span><strong>{money(total)}</strong></div>
       <p className="muted small">Der Betrag wird auf {me.name} aufgeschrieben. Bezahlt wird am Stand.</p>
-      {total > MAX && <p className="err" role="alert">{says.order_too_big}</p>}{err && <p className="err" role="alert">{err}</p>}
-      <button className="btn main big" disabled={busy || !shop.open || total > MAX} onClick={order}>{busy ? 'Wird geschickt …' : 'Jetzt bestellen'}</button>
+      {err && <p className="err" role="alert">{err}</p>}
+      <button className="btn main big" disabled={busy || !shop.open} onClick={order}>{busy ? 'Wird geschickt …' : 'Jetzt bestellen'}</button>
     </Modal>
   </div>
 }

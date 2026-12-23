@@ -1,9 +1,16 @@
 [
   {
+    "v": 5,
+    "date": "2026-12-23",
+    "items": [
+      { "icon": "shopping-bags", "title": "Bestellungen ohne Grenze", "text": "Kunden können jetzt auch für mehr als 10 € auf einmal bestellen." }
+    ]
+  },
+  {
     "v": 4,
     "date": "2026-12-23",
     "items": [
-      { "icon": "shopping-bags", "title": "Kunden bestellen am Handy", "text": "Unter „Bestellt“ einschalten und den QR-Code zeigen. Kunden melden sich mit Vor- und Nachnamen an, wählen aus und schreiben eine Notiz dazu. Eine Bestellung geht bis 10 €." },
+      { "icon": "shopping-bags", "title": "Kunden bestellen am Handy", "text": "Unter „Bestellt“ einschalten und den QR-Code zeigen. Kunden melden sich mit Vor- und Nachnamen an, wählen aus und schreiben eine Notiz dazu." },
       { "icon": "convenience-store", "title": "Bestellungen live", "text": "Neue Bestellungen kommen von selbst mit einem Ton. Du tippst auf „In Bearbeitung“ und „Fertig“, und der Kunde sieht es sofort. Der Admin sieht alle Stände." },
       { "icon": "money-with-wings", "title": "Schulden sperren niemanden mehr", "text": "Bestellungen landen automatisch auf dem Konto. Wer viel schuldet, wird rot markiert und kann trotzdem weiter aufschreiben lassen." }
     ]

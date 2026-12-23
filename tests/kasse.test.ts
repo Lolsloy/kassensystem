@@ -180,7 +180,7 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     const q = await a.pull('BBBBB-BBBBB', p.rows.at(-1)!.rev)
     expect([q.rows.length, q.more]).toEqual([201, false])
   })
-  it('Bestellen: Preis, Vorrat und 10-Euro-Grenze prüft die Datenbank, gebucht wird aufs Konto', async () => {
+  it('Bestellen: Preis und Vorrat prüft die Datenbank, gebucht wird aufs Konto', async () => {
     const S = id(), C = 'QQQQQ-QQQQQ', pizza = id(), geheim = id(), cat = id()
     await a.create(S, C)
     const set = (more = {}) => a.push(C, [mk('settings', { name: 'Baraka', currency: 'EUR', limit: 1000, ...more }, S)])
@@ -203,7 +203,7 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     expect((await a.shopLogin(S, 'MAX', 'MULLER', false)).id).toBe(me)
     // Bestellen
     const o1 = id(), order = (oid: string, qty: number, total: number, note = '') => a.shopOrder(S, me, oid, [{ id: pizza, qty }], note, total)
-    await expect(order(id(), 4, 1200)).rejects.toThrow('order_too_big')
+    await expect(order(id(), 51, 15300)).rejects.toThrow('item_gone')
     await expect(order(id(), 1, 1)).rejects.toThrow('price_changed')
     await expect(order(id(), -1, -300)).rejects.toThrow('item_gone')
     await expect(a.shopOrder(S, me, id(), [{ id: pizza, qty: 3 }, { id: pizza, qty: -2 }], '', 300)).rejects.toThrow('item_gone')
@@ -247,6 +247,8 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     // Doppelte Konten zählen zusammen
     const twin = id(); await a.push(C, [mk('person', { name: 'EVA klein' }, twin), mk('debt', { personId: twin, amount: 500, ts: 1 })])
     expect((await model()).balance.get(m.people.find(p => p.name === 'Eva Klein')!.id) ?? (await model()).balance.get(twin)).toBe(bon.total + 700)
+    // Über 10 € auf einmal ist erlaubt
+    await a.shopOrder(S, eva, id(), [{ id: geheim, qty: 25 }], '', 2500); expect((await a.shopMe(S, eva)).orders[0].total).toBe(2500)
     await set({ orders: false }); await expect(a.shopOrder(S, eva, id(), [{ id: geheim, qty: 1 }], '', 100)).rejects.toThrow('shop_closed')
     for (const q of [`select public.kasse_put('${S}', '${id()}', 'debt', '{}')`, `select public.kasse_shop_who('${S}', '${me}')`, `select * from public.kasse_shop_stock('${S}')`, `select public.kasse_shop_ids('${S}', 'Eva Klein')`])
       await expect(c.db.query(q)).rejects.toThrow('permission denied')
