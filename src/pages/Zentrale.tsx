@@ -6,10 +6,13 @@ import { setCart } from '../lib/cart'
 import { matches, date, money, num, setCurrency, time } from '../lib/format'
 import type { Backup } from '../lib/cloud'
 import { addStall, align, backupNow, closeHq, createStall, deleteStall, listBackups, merge, openHq, refresh, removeStall, renewHqCode, renewStallCode, restoreBackup, setPerson, stallBackup, useHq, type Stall } from '../lib/hq'
+import { heavy } from '../lib/model'
 import { topItems, totals, shopping } from '../lib/stats'
 import { joinStand, useKasse } from '../lib/store'
 import { Empty, Field, Modal, Pic, Seg, toast } from '../ui/base'
 import { Bar, Heatmap, Hero, Hours, Paid, Sellers, TopList, useRange, Verlauf, Why, type Range } from '../ui/StatBlocks'
+import { useNow } from '../ui/Offers'
+import { isOpen, OrderList } from '../ui/Orders'
 import { OpenDays, type Open } from '../ui/OpenDays'
 import { lasts } from './Artikel'
 import { copyText, shoppingText } from './Einkauf'
@@ -63,6 +66,7 @@ function Board({ stalls, code, error }: { stalls: Stall[]; code: string; error: 
     {!stalls.length ? <Empty icon="convenience-store" title="Noch kein Stand in der Zentrale"><p>Sobald jemand einen Stand eröffnet, erscheint er hier von selbst.</p><button className="btn main" onClick={() => setAdd(true)}><Plus size={18} />Stand hinzufügen</button></Empty> : <>
       <div className="chips scroll">{chips.map(([k, l]) => <button key={k} aria-pressed={k === sel} onClick={() => setPick(k)}>{l}</button>)}</div>
       <div className="stats">
+        <Live stalls={one ? stalls.filter(s => s.id === one.id) : stalls} />
         <Hero m={m} r={r} />
         <Compare stalls={shown} r={r} onManage={setManage} onPick={setPick} />
         <Why m={m} r={r} stalls={shown} />
@@ -81,6 +85,14 @@ function Board({ stalls, code, error }: { stalls: Stall[]; code: string; error: 
     <Modal open={!!managed} onClose={() => setManage(null)} title={managed?.name ?? ''}>{managed && <Manage s={managed} onDone={() => setManage(null)} />}</Modal>
     <Modal open={boss} onClose={() => setBoss(false)} title="Dein Admin-Key"><Boss code={code} onDone={() => setBoss(false)} /></Modal>
   </>
+}
+
+/** Offene Bestellungen aller Stände, die am längsten warten zuerst. */
+function Live({ stalls }: { stalls: Stall[] }) {
+  const now = useNow()
+  const all = stalls.flatMap(s => s.model.orders.filter(isOpen).map(o => ({ o, s }))).sort((a, b) => a.o.ts - b.o.ts), of = new Map(all.map(x => [x.o.id, x.s.name]))
+  if (!all.length && !stalls.some(s => s.model.settings.orders)) return null
+  return <section className="card full"><div className="card-head"><h2>Bestellungen gerade{all.length > 0 && ` (${all.length})`}</h2></div>{all.length ? <OrderList orders={all.map(x => x.o)} now={now} where={o => of.get(o.id)!} /> : <p className="muted">Nichts offen. Neue Bestellungen erscheinen hier von selbst.</p>}</section>
 }
 
 function Compare({ stalls, r, onManage, onPick }: { stalls: Stall[]; r: Range; onManage: (id: string) => void; onPick: (id: string) => void }) {
@@ -124,7 +136,7 @@ function People({ stalls }: { stalls: Stall[] }) {
   const text = (b: number, s: Stall) => { const v = (Math.abs(b) / 100).toFixed(2).replace('.', ',') + (s.model.settings.currency === 'EUR' ? ' €' : ' CHF'); return b > 0 ? `${v} Schulden` : b < 0 ? `${v} Guthaben` : 'ausgeglichen' }
   const del = (x: (typeof all)[number]) => { setBusy(true); setPerson(x.s, x.p.id, true).then(() => { setAsk(''); toast(`${x.p.name} gelöscht`, { undo: () => { setPerson(x.s, x.p.id, false).catch(bad) } }) }, bad).finally(() => setBusy(false)) }
   return <section className="card full"><div className="card-head"><h2>Personen</h2>{all.length > 5 && <input className="personq" value={q} onChange={e => setQ(e.target.value)} placeholder="Name suchen" aria-label="Person suchen" />}</div>
-    {!list.length ? <p className="muted">{all.length ? 'Niemand gefunden.' : 'Noch keine Konten.'}</p> : <ul className="rows tallrows">{list.map(x => <li key={x.p.id}><Pic name={x.p.name} size={38} /><div className="grow"><b>{x.p.name}</b><small>{x.s.name}, {text(x.b, x.s)}</small>
+    {!list.length ? <p className="muted">{all.length ? 'Niemand gefunden.' : 'Noch keine Konten.'}</p> : <ul className="rows tallrows">{list.map(x => <li key={x.p.id}><Pic name={x.p.name} size={38} /><div className="grow"><b>{x.p.name}</b><small>{x.s.name}, {heavy(x.b, x.s.model.settings.limit) ? <span className="mark">{text(x.b, x.s)}</span> : text(x.b, x.s)}</small>
       {ask === x.p.id && <div className="actions askdel"><small className="err">{x.b ? `Achtung, ${text(x.b, x.s)} gehen damit verloren.` : 'Wirklich löschen?'}</small><button className="btn" onClick={() => setAsk('')}>Abbrechen</button><button className="btn danger" disabled={busy} onClick={() => del(x)}>Löschen</button></div>}</div>
       {ask !== x.p.id && <button className="round" aria-label={`${x.p.name} löschen`} onClick={() => setAsk(x.p.id)}><Trash2 size={18} /></button>}</li>)}</ul>}
   </section>

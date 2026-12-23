@@ -24,7 +24,7 @@ create table if not exists public.kasse_rows (
 );
 alter table public.kasse_stands add column if not exists code text;
 alter table public.kasse_rows drop constraint if exists kasse_rows_kind_check;
-alter table public.kasse_rows add constraint kasse_rows_kind_check check (kind in ('settings','category','item','move','sale','person','debt','expense','offer','want'));
+alter table public.kasse_rows add constraint kasse_rows_kind_check check (kind in ('settings','category','item','move','sale','person','debt','expense','offer','want','order'));
 create index if not exists kasse_rows_rev on public.kasse_rows (stand_id, rev);
 
 alter table public.kasse_stands enable row level security;
@@ -250,6 +250,187 @@ begin
 end $$;
 revoke execute on function public.kasse_icon_use(text) from public, anon, authenticated;
 grant execute on function public.kasse_icon_use(text) to service_role;
+
+-- Bestellungen: Kunden bestellen über den Link #bestellen/<Stand>, ohne Stand-Code.
+-- Sie melden sich nur mit Vor- und Nachnamen an. Preis, Vorrat und die 10 € pro Bestellung prüft immer die Datenbank, nie das Handy des Kunden.
+-- Eine Bestellung bucht sofort einen Verkauf „auf Konto“; abgelehnt oder abgesagt wird er storniert.
+-- Von außen sichtbar sind nur Name, Preis und Bild der Artikel, nie Einkaufspreise, Verkäufe, Schulden oder andere Personen.
+create or replace function public.kasse_fold(p text) returns text
+language sql immutable set search_path = '' as $$
+  select regexp_replace(normalize(replace(lower(regexp_replace(btrim(coalesce(p, '')), '\s+', ' ', 'g')), 'ß', 'ss'), NFD), '[\u0300-\u036f]', '', 'g')
+$$;
+
+create or replace function public.kasse_put(p_stand uuid, p_id uuid, p_kind text, p_data jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v_rev bigint;
+begin
+  update public.kasse_stands set rev = rev + 1 where id = p_stand returning rev into v_rev;
+  insert into public.kasse_rows as k (stand_id, id, kind, data, rev) values (p_stand, p_id, p_kind, p_data, v_rev)
+  on conflict (stand_id, id) do update set data = excluded.data, rev = excluded.rev, updated_at = now();
+end $$;
+
+create or replace function public.kasse_shop_settings(p_stand uuid) returns jsonb
+language plpgsql security definer stable set search_path = '' as $$
+declare v jsonb;
+begin
+  select data into v from public.kasse_rows where stand_id = p_stand and id = p_stand and kind = 'settings' and not deleted;
+  if v is null then raise exception 'no_shop'; end if;
+  return v;
+end $$;
+
+-- Alle Konten mit demselben Namen gelten als eines, genau wie in der Kasse.
+create or replace function public.kasse_shop_ids(p_stand uuid, p_name text) returns text[]
+language sql security definer stable set search_path = '' as $$
+  select coalesce(array_agg(id::text order by id), '{}') from public.kasse_rows
+  where stand_id = p_stand and kind = 'person' and not deleted and public.kasse_fold(data->>'name') = public.kasse_fold(p_name)
+$$;
+
+create or replace function public.kasse_shop_who(p_stand uuid, p_person uuid) returns jsonb
+language plpgsql security definer stable set search_path = '' as $$
+declare v_name text; v_ids text[];
+begin
+  select data->>'name' into v_name from public.kasse_rows where stand_id = p_stand and id = p_person and kind = 'person' and not deleted;
+  if v_name is null then raise exception 'no_person'; end if;
+  v_ids := public.kasse_shop_ids(p_stand, v_name);
+  return jsonb_build_object('name', v_name, 'ids', to_jsonb(v_ids));
+end $$;
+
+-- Vorrat je Artikel. Nur für Artikel, bei denen je etwas eingetragen wurde.
+create or replace function public.kasse_shop_stock(p_stand uuid) returns table (item text, qty numeric)
+language sql security definer stable set search_path = '' as $$
+  with m as (
+    select data->>'itemId' as i, sum((data->>'qty')::numeric) as n from public.kasse_rows where stand_id = p_stand and kind = 'move' and not deleted group by 1
+  ), s as (
+    select l->>'itemId' as i, sum((l->>'qty')::numeric) as n from public.kasse_rows r cross join lateral jsonb_array_elements(r.data->'lines') l
+    where r.stand_id = p_stand and r.kind = 'sale' and not r.deleted and r.data->>'void' is distinct from 'true' group by 1
+  ) select m.i, m.n - coalesce(s.n, 0) from m left join s on s.i = m.i
+$$;
+
+-- Günstigster Preis, der gerade gilt. Dieselben Regeln wie in src/lib/offers.ts.
+create or replace function public.kasse_shop_price(p_stand uuid, p_item uuid, p_data jsonb, p_now timestamptz default now()) returns jsonb
+language plpgsql security definer stable set search_path = '' as $$
+declare o jsonb; v_t timestamp := p_now at time zone 'Europe/Berlin'; d date; a timestamp; b timestamp; v_full numeric := (p_data->>'price')::numeric; v_best numeric := v_full; v_name text; p numeric;
+begin
+  for o in select data from public.kasse_rows where stand_id = p_stand and kind = 'offer' and not deleted and data->>'off' is distinct from 'true' order by id loop
+    continue when not (o->>'scope' = 'all' or coalesce(o->'ids', '[]') ? (case when o->>'scope' = 'cat' then coalesce(p_data->>'categoryId', '') else p_item::text end));
+    foreach d in array array[v_t::date, v_t::date - 1] loop
+      continue when d < (o->>'from')::date or d > (o->>'until')::date;
+      if coalesce(o->>'start', '') = '' or coalesce(o->>'end', '') = '' then a := d; b := d + 1;
+      else a := d + (o->>'start')::time; b := d + (o->>'end')::time; if b <= a then b := b + interval '1 day'; end if; end if;
+      continue when v_t < a or v_t >= b;
+      p := least(v_full, case when o->>'kind' = 'percent' then round(v_full * (100 - (o->>'value')::numeric) / 100) else (o->>'value')::numeric end);
+      if p < v_best then v_best := p; v_name := o->>'name'; end if;
+    end loop;
+  end loop;
+  return jsonb_build_object('price', v_best, 'offer', v_name);
+end $$;
+
+create or replace function public.kasse_shop(p_stand uuid, p_tag text default '') returns jsonb
+language plpgsql security definer stable set search_path = '' as $$
+declare s jsonb := public.kasse_shop_settings(p_stand); v jsonb; v_tag text;
+begin
+  v := jsonb_build_object('name', s->>'name', 'currency', coalesce(s->>'currency', 'EUR'), 'open', coalesce((s->>'orders')::boolean, false),
+    'categories', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', data->'name', 'color', data->'color', 'sort', data->'sort', 'icon', data->'icon', 'image', data->'image', 'cut', data->'cut') order by (data->>'sort')::numeric, id), '[]')
+      from public.kasse_rows where stand_id = p_stand and kind = 'category' and not deleted),
+    'items', (select coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'name', r.data->'name', 'categoryId', r.data->'categoryId', 'full', r.data->'price', 'icon', r.data->'icon', 'image', r.data->'image', 'cut', r.data->'cut',
+          -- nur „fast leer“ verraten, nicht den ganzen Bestand
+          'left', case when (r.data->>'track')::boolean and k.qty <= 5 then greatest(0, floor(k.qty)) end) || public.kasse_shop_price(p_stand, r.id, r.data) order by r.data->>'name', r.id), '[]')
+      from public.kasse_rows r left join public.kasse_shop_stock(p_stand) k on k.item = r.id::text where r.stand_id = p_stand and r.kind = 'item' and not r.deleted));
+  v_tag := md5(v::text);
+  return case when v_tag = p_tag then jsonb_build_object('tag', v_tag) else v || jsonb_build_object('tag', v_tag) end;
+end $$;
+
+-- p_new: neues Konto anlegen, sonst nur anmelden. Groß/klein, Umlaute und Leerzeichen sind egal.
+create or replace function public.kasse_shop_login(p_stand uuid, p_first text, p_last text, p_new boolean) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare s jsonb := public.kasse_shop_settings(p_stand); v_name text; v_ids text[]; v_id uuid;
+begin
+  p_first := btrim(regexp_replace(coalesce(p_first, ''), '\s+', ' ', 'g')); p_last := btrim(regexp_replace(coalesce(p_last, ''), '\s+', ' ', 'g'));
+  if length(p_first) < 2 or length(p_last) < 2 or length(p_first) > 30 or length(p_last) > 30 or (p_first || p_last) ~ '[<>0-9]' then raise exception 'bad_name'; end if;
+  v_name := p_first || ' ' || p_last;
+  perform 1 from public.kasse_stands where id = p_stand for update;
+  v_ids := public.kasse_shop_ids(p_stand, v_name);
+  if not p_new then
+    if cardinality(v_ids) = 0 then raise exception 'name_unknown'; end if;
+    return jsonb_build_object('id', v_ids[1]);
+  end if;
+  if cardinality(v_ids) > 0 then raise exception 'name_taken'; end if;
+  if not coalesce((s->>'orders')::boolean, false) then raise exception 'shop_closed'; end if;
+  if (select count(*) from public.kasse_rows where stand_id = p_stand and kind = 'person' and (data->>'web')::numeric > extract(epoch from now()) * 1000 - 86400000) >= 150 then raise exception 'too_busy'; end if;
+  v_id := gen_random_uuid();
+  perform public.kasse_put(p_stand, v_id, 'person', jsonb_build_object('name', v_name, 'web', floor(extract(epoch from now()) * 1000)));
+  return jsonb_build_object('id', v_id);
+end $$;
+
+create or replace function public.kasse_shop_me(p_stand uuid, p_person uuid) returns jsonb
+language plpgsql security definer stable set search_path = '' as $$
+declare s jsonb := public.kasse_shop_settings(p_stand); w jsonb := public.kasse_shop_who(p_stand, p_person);
+begin
+  return jsonb_build_object('name', w->'name', 'open', coalesce((s->>'orders')::boolean, false),
+    'orders', (select coalesce(jsonb_agg(jsonb_build_object('id', o.id, 'no', o.data->'no', 'ts', o.data->'ts', 'total', o.data->'total', 'note', o.data->'note',
+        'status', case when o.data->>'status' <> 'no' and exists (select 1 from public.kasse_rows v where v.stand_id = p_stand and v.id = (o.data->>'saleId')::uuid and v.data->>'void' = 'true') then 'cancel' else o.data->>'status' end,
+        'lines', (select jsonb_agg(jsonb_build_object('name', l->'name', 'qty', l->'qty')) from jsonb_array_elements(o.data->'lines') l)) order by (o.data->>'ts')::numeric desc), '[]')
+      from (select id, data from public.kasse_rows where stand_id = p_stand and kind = 'order' and not deleted and w->'ids' ? (data->>'personId')
+        and (data->>'ts')::numeric > extract(epoch from now()) * 1000 - 86400000 order by (data->>'ts')::numeric desc limit 20) o));
+end $$;
+
+-- p_items: [{"id": Artikel, "qty": Anzahl}]. p_total ist die Summe, die der Kunde gesehen hat.
+-- Dieselbe p_id zweimal geschickt (schlechtes Netz) bucht nur einmal.
+create or replace function public.kasse_shop_order(p_stand uuid, p_person uuid, p_id uuid, p_items jsonb, p_note text, p_total int) returns void
+language plpgsql security definer set search_path = '' as $$
+declare s jsonb; w jsonb; x record; p jsonb; v_lines jsonb := '[]'; v_total numeric := 0; v_off numeric; v_sale uuid := gen_random_uuid(); v_no int; v_left numeric;
+  v_now bigint := floor(extract(epoch from now()) * 1000); v_day bigint := floor(extract(epoch from (date_trunc('day', now() at time zone 'Europe/Berlin') at time zone 'Europe/Berlin')) * 1000);
+begin
+  perform 1 from public.kasse_stands where id = p_stand for update;
+  s := public.kasse_shop_settings(p_stand); w := public.kasse_shop_who(p_stand, p_person);
+  if exists (select 1 from public.kasse_rows where stand_id = p_stand and id = p_id) then
+    if exists (select 1 from public.kasse_rows where stand_id = p_stand and id = p_id and kind = 'order' and data->>'personId' = p_person::text) then return; end if;
+    raise exception 'bad_order';
+  end if;
+  if not coalesce((s->>'orders')::boolean, false) then raise exception 'shop_closed'; end if;
+  if jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items) not between 1 and 50 then raise exception 'bad_order'; end if;
+  if (select count(*) from public.kasse_rows where stand_id = p_stand and kind = 'order' and not deleted and data->>'status' in ('new', 'making', 'ready') and w->'ids' ? (data->>'personId')) >= 5 then raise exception 'too_many_open'; end if;
+  for x in select e.id, e.qty, r.data from (select (i->>'id')::uuid as id, sum((i->>'qty')::int) as qty, min((i->>'qty')::int) as low from jsonb_array_elements(p_items) i group by 1) e
+      left join public.kasse_rows r on r.stand_id = p_stand and r.id = e.id and r.kind = 'item' and not r.deleted and e.low > 0 order by r.data->>'name', e.id loop
+    if x.data is null or x.qty not between 1 and 50 then raise exception 'item_gone'; end if;
+    if (x.data->>'track')::boolean then
+      select k.qty into v_left from public.kasse_shop_stock(p_stand) k where k.item = x.id::text;
+      if found and v_left < x.qty then raise exception 'sold_out'; end if;
+    end if;
+    p := public.kasse_shop_price(p_stand, x.id, x.data);
+    v_off := ((x.data->>'price')::numeric - (p->>'price')::numeric) * x.qty; v_total := v_total + (p->>'price')::numeric * x.qty;
+    v_lines := v_lines || jsonb_build_array(jsonb_build_object('itemId', x.id, 'name', x.data->'name', 'qty', x.qty, 'price', x.data->'price', 'cost', coalesce(x.data->'cost', '0'))
+      || case when v_off > 0 then jsonb_build_object('off', v_off, 'offer', p->'offer') else '{}'::jsonb end);
+  end loop;
+  if v_total <> p_total then raise exception 'price_changed'; end if;
+  if v_total > 1000 then raise exception 'order_too_big'; end if;
+  select count(*) + 1 into v_no from public.kasse_rows where stand_id = p_stand and kind = 'order' and (data->>'ts')::numeric >= v_day;
+  perform public.kasse_put(p_stand, v_sale, 'sale', jsonb_build_object('ts', v_now, 'lines', v_lines, 'total', v_total, 'pay', 'tab', 'personId', p_person));
+  perform public.kasse_put(p_stand, p_id, 'order', jsonb_strip_nulls(jsonb_build_object('ts', v_now, 'no', v_no, 'personId', p_person, 'name', w->'name', 'saleId', v_sale, 'lines', v_lines, 'total', v_total,
+    'note', nullif(left(btrim(coalesce(p_note, '')), 200), ''), 'status', 'new')));
+end $$;
+
+-- Absagen geht nur, solange noch niemand angefangen hat.
+create or replace function public.kasse_shop_cancel(p_stand uuid, p_person uuid, p_id uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare w jsonb; o jsonb; v_sale jsonb;
+begin
+  perform 1 from public.kasse_stands where id = p_stand for update;
+  w := public.kasse_shop_who(p_stand, p_person);
+  select data into o from public.kasse_rows where stand_id = p_stand and id = p_id and kind = 'order' and not deleted and w->'ids' ? (data->>'personId');
+  if o is null then raise exception 'bad_order'; end if;
+  if o->>'status' = 'cancel' then return; end if;
+  if o->>'status' <> 'new' then raise exception 'too_late'; end if;
+  select data into v_sale from public.kasse_rows where stand_id = p_stand and id = (o->>'saleId')::uuid;
+  if v_sale is not null then perform public.kasse_put(p_stand, (o->>'saleId')::uuid, 'sale', v_sale || '{"void": true}'); end if;
+  perform public.kasse_put(p_stand, p_id, 'order', o || '{"status": "cancel"}');
+end $$;
+
+revoke execute on function public.kasse_fold(text), public.kasse_put(uuid, uuid, text, jsonb), public.kasse_shop_settings(uuid), public.kasse_shop_ids(uuid, text), public.kasse_shop_who(uuid, uuid),
+  public.kasse_shop_stock(uuid), public.kasse_shop_price(uuid, uuid, jsonb, timestamptz), public.kasse_shop(uuid, text), public.kasse_shop_login(uuid, text, text, boolean), public.kasse_shop_me(uuid, uuid),
+  public.kasse_shop_order(uuid, uuid, uuid, jsonb, text, int), public.kasse_shop_cancel(uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.kasse_shop(uuid, text), public.kasse_shop_login(uuid, text, text, boolean), public.kasse_shop_me(uuid, uuid),
+  public.kasse_shop_order(uuid, uuid, uuid, jsonb, text, int), public.kasse_shop_cancel(uuid, uuid, uuid) to anon, authenticated;
 
 -- Sicherungen: zweimal am Tag jeder Stand, der sich geändert hat. Die letzten 10 je Stand bleiben.
 create table if not exists public.kasse_backups (

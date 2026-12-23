@@ -1,0 +1,140 @@
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { Check, ChefHat, Clock3, LogOut, Minus, Plus, RefreshCw, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import type { Me, MyOrder, Shop, ShopItem } from '../lib/cloud'
+import { money, setCurrency, time } from '../lib/format'
+import { cloud } from '../lib/store'
+import { Awning } from '../ui/Awning'
+import { Count, Empty, Field, Modal, Pic, Seg, toast } from '../ui/base'
+import { ding, STATUS } from '../ui/Orders'
+
+// Seite für Kunden. Sie kennt nur den Link des Standes, nie den Stand-Code. Geprüft und gerechnet wird in der Datenbank.
+const MAX = 1000
+const says: Record<string, string> = {
+  no_shop: 'Diesen Stand gibt es nicht mehr. Frag am Stand nach dem neuen Link.', bad_name: 'Bitte gib deinen Vornamen und Nachnamen ein, ohne Zahlen.',
+  name_unknown: 'Diesen Namen kennen wir noch nicht. Bist du neu? Dann tippe oben auf „Ich bin neu“.', name_taken: 'Diesen Namen gibt es schon. Bist du das? Dann tippe oben auf „Anmelden“.',
+  shop_closed: 'Der Stand nimmt gerade keine Bestellungen an.', too_busy: 'Gerade melden sich sehr viele an. Sag am Stand Bescheid.', no_person: 'Bitte melde dich noch mal an.',
+  too_many_open: 'Du hast schon 5 offene Bestellungen. Hol erst eine ab.', item_gone: 'Etwas davon gibt es nicht mehr. Schau noch mal nach.', sold_out: 'Davon ist nicht mehr genug da. Nimm etwas weniger.',
+  price_changed: 'Ein Preis hat sich gerade geändert. Schau kurz drüber und bestelle noch mal.', order_too_big: 'Eine Bestellung geht nur bis 10 €.', too_late: 'Deine Bestellung ist schon in Arbeit. Sag am Stand Bescheid.', bad_order: 'Diese Bestellung gibt es nicht.',
+}
+const known = (e: unknown) => Object.keys(says).find(k => String((e as Error)?.message).includes(k))
+const say = (e: unknown) => says[known(e) ?? ''] ?? 'Keine Verbindung. Bitte prüfe dein Internet und versuch es noch mal.'
+
+export function Bestellen({ stand }: { stand: string }) {
+  const KEY = 'bestellen-' + stand
+  const [who, setWho] = useState(() => localStorage.getItem(KEY)), [shop, setShop] = useState<Shop | null>(null), [me, setMe] = useState<Me | null>(null), [err, setErr] = useState(''), [off, setOff] = useState(false)
+  const tag = useRef(''), before = useRef(new Map<string, string>())
+  const enter = (id: string | null) => { if (id) localStorage.setItem(KEY, id); else localStorage.removeItem(KEY); before.current.clear(); setMe(null); setWho(id) }
+  const loadShop = useCallback(async () => {
+    try { const s = await cloud!.shop(stand, tag.current); if ('items' in s) { setCurrency(s.currency); tag.current = s.tag; setShop(s) } setErr(''); setOff(false) }
+    catch (e) { setOff(true); if (known(e) || !tag.current) setErr(say(e)) }
+  }, [stand])
+  const loadMe = useCallback(async () => {
+    if (!who) return
+    try {
+      const m = await cloud!.shopMe(stand, who)
+      for (const o of m.orders) { // Der Stand hat etwas umgestellt
+        const old = before.current.get(o.id)
+        if (old && old !== o.status && (o.status === 'ready' || o.status === 'making' || o.status === 'no')) { toast(`Bestellung ${o.no}: ${STATUS[o.status]}`, { bad: o.status === 'no' }); if (o.status === 'ready') ding() }
+        before.current.set(o.id, o.status)
+      }
+      setMe(m); setOff(false)
+    } catch (e) { if (known(e) === 'no_person') enter(null); else setOff(true) }
+  }, [stand, who])
+  useEffect(() => {
+    if (!cloud) return
+    const both = () => { if (!document.hidden) { loadShop(); loadMe() } }
+    both()
+    const a = setInterval(() => { if (!document.hidden) loadMe() }, 4000), b = setInterval(() => { if (!document.hidden) loadShop() }, 12000)
+    document.addEventListener('visibilitychange', both); addEventListener('online', both)
+    return () => { clearInterval(a); clearInterval(b); document.removeEventListener('visibilitychange', both); removeEventListener('online', both) }
+  }, [loadShop, loadMe])
+  useEffect(() => () => setCurrency(null), [])
+
+  if (!cloud || err && (!shop || err === says.no_shop)) return <div className="start"><div className="start-card"><Empty icon="convenience-store" title="Das klappt gerade nicht"><p>{err || says.no_shop}</p><button className="btn main" onClick={loadShop}><RefreshCw size={18} />Noch mal versuchen</button></Empty></div></div>
+  if (!shop) return <div className="start" aria-busy="true" />
+  if (!who) return <Door stand={stand} shop={shop} onIn={enter} />
+  if (!me) return <div className="start" aria-busy="true" />
+  return <Menu {...{ stand, shop, me, who, off }} onOut={() => enter(null)} reload={() => Promise.all([loadShop(), loadMe()])} />
+}
+
+function Door({ stand, shop, onIn }: { stand: string; shop: Shop; onIn: (id: string) => void }) {
+  const [mode, setMode] = useState<'new' | 'in'>('new'), [first, setFirst] = useState(''), [last, setLast] = useState(''), [cat, setCat] = useState('')
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false)
+  const go = (e: FormEvent) => { e.preventDefault(); setErr(''); setBusy(true); cloud!.shopLogin(stand, first, last, mode === 'new').then(r => onIn(r.id), x => { setErr(say(x)); setBusy(false) }) }
+  return <div className="start">
+    <Awning categories={shop.categories} value={cat} onChange={setCat} />
+    <motion.div className="start-card" initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 160, damping: 20 }}>
+      <h1>{shop.name}</h1>
+      <p>Bestell am Handy und hol es ab, sobald es fertig ist.</p>
+      <Seg label="Anmeldung" value={mode} onChange={m => { setMode(m); setErr('') }} options={[['new', 'Ich bin neu'], ['in', 'Anmelden']]} />
+      <form onSubmit={go}>
+        <Field label="Vorname"><input required minLength={2} maxLength={30} value={first} onChange={e => setFirst(e.target.value)} autoComplete="given-name" /></Field>
+        <Field label="Nachname" hint="Groß oder klein ist egal."><input required minLength={2} maxLength={30} value={last} onChange={e => setLast(e.target.value)} autoComplete="family-name" /></Field>
+        {err && <p className="err" role="alert">{err}</p>}
+        <button className="btn main big" disabled={busy}>{busy ? 'Moment …' : mode === 'new' ? 'Los geht’s' : 'Anmelden'}</button>
+      </form>
+      <p className="muted small">Was du bestellst, wird auf deinen Namen aufgeschrieben. Bezahlt wird am Stand.</p>
+    </motion.div>
+  </div>
+}
+
+function Menu({ stand, shop, me, who, off, onOut, reload }: { stand: string; shop: Shop; me: Me; who: string; off: boolean; onOut: () => void; reload: () => Promise<unknown> }) {
+  const [cart, setCart] = useState<Record<string, number>>({}), [cat, setCat] = useState(''), [sheet, setSheet] = useState(false), [note, setNote] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState('')
+  const oid = useRef('') // bleibt gleich, bis die Bestellung sicher angekommen ist: so wird nie doppelt bestellt
+  const still = useReducedMotion()
+  const lines = shop.items.filter(i => cart[i.id]).map(i => ({ i, n: cart[i.id] })), total = lines.reduce((a, l) => a + l.i.price * l.n, 0), pieces = lines.reduce((a, l) => a + l.n, 0)
+  const list = shop.items.filter(i => !cat || i.categoryId === cat), rank = (i: ShopItem) => { const n = shop.categories.findIndex(c => c.id === i.categoryId); return n < 0 ? 999 : n }
+  if (!cat) list.sort((a, b) => rank(a) - rank(b))
+  const why = (i: ShopItem) => (i.left !== null && (cart[i.id] ?? 0) >= i.left ? (i.left ? `Es sind nur noch ${i.left} da.` : 'Das ist gerade ausverkauft.') : total + i.price > MAX ? `Eine Bestellung geht bis ${money(MAX, true)}.` : '')
+  const more = (i: ShopItem) => { const no = why(i); if (no) return toast(no, { bad: true }); oid.current = ''; setCart(c => ({ ...c, [i.id]: (c[i.id] ?? 0) + 1 })) }
+  const less = (i: ShopItem) => { oid.current = ''; setCart(c => ({ ...c, [i.id]: Math.max(0, (c[i.id] ?? 0) - 1) })) }
+  const order = async () => {
+    setBusy(true); setErr(''); oid.current ||= crypto.randomUUID()
+    try {
+      await cloud!.shopOrder(stand, who, oid.current, lines.map(l => ({ id: l.i.id, qty: l.n })), note, total)
+      oid.current = ''; setCart({}); setNote(''); setSheet(false); toast('Bestellung ist angekommen'); scrollTo({ top: 0, behavior: still ? 'auto' : 'smooth' })
+    } catch (e) { setErr(say(e)) }
+    await reload(); setBusy(false)
+  }
+  const mine = me.orders
+  return <div className="guest">
+    <header className="hq-top"><b>{shop.name}</b><span className={'live' + (off ? ' off' : '')} role="status">{off ? 'Offline' : 'Live'}</span><button className="btn" onClick={onOut} aria-label={`${me.name} abmelden`}><LogOut size={18} /><span className="wide-only">Abmelden</span></button></header>
+    <Awning categories={shop.categories} value={cat} onChange={setCat} />
+    <div className="page">
+      <h1>Hallo {me.name.split(' ')[0]}, was darf’s sein?</h1>
+      <AnimatePresence initial={false}>{mine.filter(o => o.status !== 'done' && o.status !== 'cancel').map(o => <Mine key={o.id} o={o} onCancel={() => cloud!.shopCancel(stand, who, o.id).then(() => toast('Bestellung abgesagt'), e => toast(say(e), { bad: true })).then(reload)} />)}</AnimatePresence>
+      {!shop.open && <p className="card closed" role="status">{says.shop_closed} Schau später noch mal vorbei.</p>}
+    </div>
+    {!list.length ? <Empty icon="fork-and-knife" title="Hier gibt es gerade nichts" /> : <div className="grid">{list.map(i => { const n = cart[i.id] ?? 0, gone = i.left === 0, c = shop.categories.find(x => x.id === i.categoryId)
+      return <motion.div key={i.id} className={'item' + (gone ? ' out' : '')} style={{ '--c': c?.color ?? 'var(--good)' } as React.CSSProperties} whileTap={{ scale: 0.97 }}>
+        <button className="plain pickme" disabled={!shop.open || gone} onClick={() => more(i)} aria-label={`${i.name} dazu, ${money(i.price)}`}>
+          <span className="item-pic"><Pic look={i} name={i.name} size={72} color={c?.color} />{i.offer && <span className="sale">{i.offer}</span>}</span><b>{i.name}</b>
+          <span className="item-row"><span className="price">{i.price < i.full && <s>{money(i.full)}</s>}{money(i.price)}</span>{i.left !== null && <small className={gone ? 'lvl leer' : ''}>{gone ? 'ausverkauft' : `noch ${i.left}`}</small>}</span>
+        </button>
+        {n > 0 && <><motion.em key={n} initial={still ? false : { scale: 1.5 }} animate={{ scale: 1 }}>{n}</motion.em><button className="btn less" onClick={() => less(i)} aria-label={`${i.name} weniger`}><Minus size={18} />Weniger</button></>}
+      </motion.div> })}</div>}
+    {mine.some(o => o.status === 'done' || o.status === 'cancel') && <div className="page"><section className="card"><h2>Letzte Bestellungen</h2><ul className="rows log">{mine.filter(o => o.status === 'done' || o.status === 'cancel').map(o => <li key={o.id}><div className="grow"><b>{o.lines.map(l => `${l.qty}× ${l.name}`).join(', ')}</b><small>{time(o.ts)}, {STATUS[o.status]}</small></div><strong>{money(o.total)}</strong></li>)}</ul></section></div>}
+    <AnimatePresence>{pieces > 0 && <motion.button className="cartbar guestbar" initial={{ y: 100 }} animate={{ y: 0 }} exit={{ y: 100 }} transition={{ type: 'spring', stiffness: 400, damping: 32 }} onClick={() => { setErr(''); setSheet(true) }}><em>{pieces}</em>Bestellen<b><Count value={total} format={money} /></b></motion.button>}</AnimatePresence>
+    <Modal open={sheet && pieces > 0} onClose={() => setSheet(false)} title="Deine Bestellung">
+      <ul className="rows">{lines.map(({ i, n }) => <li key={i.id}><Pic look={i} name={i.name} size={40} /><div className="grow"><b>{i.name}</b><small>{money(i.price * n)}</small></div>
+        <div className="step"><button className="soft" aria-label={`${i.name} weniger`} onClick={() => less(i)}><Minus size={16} /></button><span>{n}</span><button className="soft" aria-label={`${i.name} mehr`} onClick={() => more(i)}><Plus size={16} /></button></div></li>)}</ul>
+      <Field label="Notiz" hint="Kann leer bleiben."><textarea rows={2} maxLength={200} value={note} onChange={e => { oid.current = ''; setNote(e.target.value) }} placeholder="z. B. bitte ohne Käse, mit extra Soße" /></Field>
+      <div className="pay-sum"><span>Summe<small>höchstens {money(MAX, true)}</small></span><strong>{money(total)}</strong></div>
+      <p className="muted small">Der Betrag wird auf {me.name} aufgeschrieben. Bezahlt wird am Stand.</p>
+      {total > MAX && <p className="err" role="alert">{says.order_too_big}</p>}{err && <p className="err" role="alert">{err}</p>}
+      <button className="btn main big" disabled={busy || !shop.open || total > MAX} onClick={order}>{busy ? 'Wird geschickt …' : 'Jetzt bestellen'}</button>
+    </Modal>
+  </div>
+}
+
+const STEPS = [['new', 'Angekommen', Check], ['making', 'In Bearbeitung', ChefHat], ['ready', 'Fertig', Clock3]] as const
+function Mine({ o, onCancel }: { o: MyOrder; onCancel: () => void }) {
+  const at = STEPS.findIndex(s => s[0] === o.status)
+  return <motion.section layout className={'card mine ' + o.status} initial={{ opacity: 0, y: -16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} aria-live="polite">
+    <div className="card-head"><h2>{o.status === 'ready' ? 'Fertig, komm vorbei!' : o.status === 'making' ? 'Wird gerade gemacht' : o.status === 'no' ? 'Leider abgelehnt' : 'Bestellung ist angekommen'}</h2><span className="ono">Nr. {o.no}</span></div>
+    {o.status === 'no' ? <p>Der Stand kann das gerade nicht machen. Du musst nichts bezahlen.</p> : <ol className="track">{STEPS.map(([k, l, Icon], i) => <li key={k} className={i < at ? 'past' : i === at ? 'now' : ''} aria-current={i === at ? 'step' : undefined}><i>{i < at ? <Check size={18} /> : <Icon size={18} />}</i><span>{l}</span></li>)}</ol>}
+    <p>{o.lines.map(l => `${l.qty}× ${l.name}`).join(', ')}{o.note && <><br /><span className="muted">„{o.note}“</span></>}</p>
+    <div className="card-head"><small>{time(o.ts)}, {money(o.total)}</small>{o.status === 'new' && <button className="btn quiet" onClick={onCancel}><X size={16} />Absagen</button>}</div>
+  </motion.section>
+}

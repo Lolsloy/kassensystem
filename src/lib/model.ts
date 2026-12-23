@@ -1,5 +1,5 @@
 import { fold } from './name'
-import type { Category, Debt, Expense, Item, Move, Offer, Person, Row, Sale, Settings, Want, With } from './types'
+import type { Category, Debt, Expense, Item, Move, Offer, Order, Person, Row, Sale, Settings, Want, With } from './types'
 
 export interface Model {
   settings: Settings
@@ -15,6 +15,7 @@ export interface Model {
   moves: With<Move>[]
   offers: With<Offer>[]
   wants: With<Want>[]
+  orders: With<Order>[] // älteste zuerst, so wird abgearbeitet
   stock: Map<string, number>
   balance: Map<string, number>
 }
@@ -24,7 +25,7 @@ export interface Model {
 export function derive(all: Iterable<Row>): Model {
   const m: Model = {
     settings: { name: 'Mein Stand', currency: 'EUR', goal: 0, horizon: 3, limit: 1000 },
-    categories: [], items: [], itemById: new Map(), sales: [], valid: [], people: [], debts: [], expenses: [], moves: [], offers: [], wants: [],
+    categories: [], items: [], itemById: new Map(), sales: [], valid: [], people: [], debts: [], expenses: [], moves: [], offers: [], wants: [], orders: [],
     stock: new Map(), balance: new Map(),
   }
   for (const r of all) {
@@ -41,6 +42,7 @@ export function derive(all: Iterable<Row>): Model {
     else if (r.kind === 'move') m.moves.push(v)
     else if (r.kind === 'offer') m.offers.push(v)
     else if (r.kind === 'want') m.wants.push(v)
+    else if (r.kind === 'order') m.orders.push(v)
   }
   // „max“ und „Max“ sind ein Konto, auch wenn zwei Geräte sie gleichzeitig angelegt haben. Sonst gäbe es die Schuldengrenze doppelt.
   const byName = new Map<string, With<Person>>(), alias = new Map<string, string>()
@@ -50,13 +52,16 @@ export function derive(all: Iterable<Row>): Model {
   }
   if (alias.size) {
     m.people = [...byName.values()]
-    for (const x of [...m.sales, ...m.debts]) if (x.personId && alias.has(x.personId)) x.personId = alias.get(x.personId)!
+    for (const x of [...m.sales, ...m.debts, ...m.orders]) if (x.personId && alias.has(x.personId)) x.personId = alias.get(x.personId)!
   }
   m.categories.sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'de'))
   m.items.sort((a, b) => a.name.localeCompare(b.name, 'de'))
   m.people.sort((a, b) => a.name.localeCompare(b.name, 'de'))
   const byTime = (a: { ts: number }, b: { ts: number }) => b.ts - a.ts
   m.sales.sort(byTime); m.debts.sort(byTime); m.expenses.sort(byTime); m.moves.sort(byTime); m.wants.sort(byTime)
+  // Kunde sagt ab, während der Verkäufer gerade anfängt: der stornierte Verkauf entscheidet
+  const dead = new Set(m.sales.filter(s => s.void).map(s => s.id))
+  m.orders = m.orders.map(o => (dead.has(o.saleId) && o.status !== 'no' ? { ...o, status: 'cancel' as const } : o)).sort((a, b) => a.ts - b.ts)
   m.valid = m.sales.filter(s => !s.void)
   const bump = (map: Map<string, number>, k: string, n: number) => map.set(k, (map.get(k) ?? 0) + n)
   m.moves.forEach(x => bump(m.stock, x.itemId, x.qty))
@@ -67,3 +72,5 @@ export function derive(all: Iterable<Row>): Model {
   m.debts.forEach(d => bump(m.balance, d.personId, d.amount))
   return m
 }
+/** Viele Schulden: wird überall markiert, gesperrt wird niemand. */
+export const heavy = (balance: number, limit: number) => balance > 0 && balance >= limit

@@ -1,9 +1,18 @@
 [
   {
+    "v": 4,
+    "date": "2026-12-23",
+    "items": [
+      { "icon": "shopping-bags", "title": "Kunden bestellen am Handy", "text": "Unter „Bestellt“ einschalten und den QR-Code zeigen. Kunden melden sich mit Vor- und Nachnamen an, wählen aus und schreiben eine Notiz dazu. Eine Bestellung geht bis 10 €." },
+      { "icon": "convenience-store", "title": "Bestellungen live", "text": "Neue Bestellungen kommen von selbst mit einem Ton. Du tippst auf „In Bearbeitung“ und „Fertig“, und der Kunde sieht es sofort. Der Admin sieht alle Stände." },
+      { "icon": "money-with-wings", "title": "Schulden sperren niemanden mehr", "text": "Bestellungen landen automatisch auf dem Konto. Wer viel schuldet, wird rot markiert und kann trotzdem weiter aufschreiben lassen." }
+    ]
+  },
+  {
     "v": 3,
     "date": "2026-12-23",
     "items": [
-      { "icon": "money-with-wings", "title": "Ein Konto pro Name", "text": "„max“, „Max“ und „MAX“ sind immer dasselbe Konto, auch wenn zwei Handys es gleichzeitig anlegen. So gilt die Schuldengrenze wirklich pro Person." }
+      { "icon": "money-with-wings", "title": "Ein Konto pro Name", "text": "„max“, „Max“ und „MAX“ sind immer dasselbe Konto, auch wenn zwei Handys es gleichzeitig anlegen." }
     ]
   },
   {

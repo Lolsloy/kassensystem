@@ -1,8 +1,18 @@
-import type { Row } from './types'
+import type { Category, Look, OrderStatus, Row, With } from './types'
 export class CloudError extends Error {}
 export interface Page { stand: string; rows: (Row & { rev: number })[]; more: boolean }
 export interface Backup { id: number; at: string; sales: number; items: number; people: number }
+export interface ShopItem extends Look { id: string; name: string; categoryId: string; full: number; price: number; offer: string | null; left: number | null }
+export interface Shop { tag: string; name: string; currency: string; open: boolean; categories: With<Category>[]; items: ShopItem[] }
+export interface MyOrder { id: string; no: number; ts: number; total: number; note?: string; status: OrderStatus; lines: { name: string; qty: number }[] }
+export interface Me { name: string; open: boolean; orders: MyOrder[] }
 export interface Cloud {
+  /** Ohne Stand-Code, für Kunden. Gibt nur { tag } zurück, wenn sich nichts geändert hat. */
+  shop(stand: string, tag: string): Promise<Shop | { tag: string }>
+  shopLogin(stand: string, first: string, last: string, fresh: boolean): Promise<{ id: string }>
+  shopMe(stand: string, person: string): Promise<Me>
+  shopOrder(stand: string, person: string, id: string, items: { id: string; qty: number }[], note: string, total: number): Promise<void>
+  shopCancel(stand: string, person: string, id: string): Promise<void>
   create(id: string, code: string): Promise<void>
   pull(code: string, since: number): Promise<Page>
   push(code: string, rows: Row[]): Promise<void>
@@ -31,6 +41,11 @@ export function makeCloud(url: string, key: string): Cloud | null {
     return data
   }
   return {
+    shop: (p_stand, p_tag) => rpc('kasse_shop', { p_stand, p_tag }),
+    shopLogin: (p_stand, p_first, p_last, p_new) => rpc('kasse_shop_login', { p_stand, p_first, p_last, p_new }),
+    shopMe: (p_stand, p_person) => rpc('kasse_shop_me', { p_stand, p_person }),
+    shopOrder: (p_stand, p_person, p_id, p_items, p_note, p_total) => rpc('kasse_shop_order', { p_stand, p_person, p_id, p_items, p_note, p_total }),
+    shopCancel: (p_stand, p_person, p_id) => rpc('kasse_shop_cancel', { p_stand, p_person, p_id }),
     create: (p_id, p_code) => rpc('kasse_create', { p_id, p_code }),
     pull: (p_code, p_since) => rpc('kasse_pull', { p_code, p_since }),
     push: (p_code, p_rows) => rpc('kasse_push', { p_code, p_rows }),

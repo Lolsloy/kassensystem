@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { makeCloud, type Cloud } from '../src/lib/cloud'
-import { derive } from '../src/lib/model'
+import { derive, heavy } from '../src/lib/model'
 import { addDays, dayStart, forecasts, dayKey, hours, openDays, paidIn, sellers, shopping, topItems, totals, why } from '../src/lib/stats'
 import type { Row } from '../src/lib/types'
 // @ts-ignore reines JS-Skript
@@ -179,6 +179,93 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     expect([p.rows.length, p.more]).toEqual([400, true])
     const q = await a.pull('BBBBB-BBBBB', p.rows.at(-1)!.rev)
     expect([q.rows.length, q.more]).toEqual([201, false])
+  })
+  it('Bestellen: Preis, Vorrat und 10-Euro-Grenze prüft die Datenbank, gebucht wird aufs Konto', async () => {
+    const S = id(), C = 'QQQQQ-QQQQQ', pizza = id(), geheim = id(), cat = id()
+    await a.create(S, C)
+    const set = (more = {}) => a.push(C, [mk('settings', { name: 'Baraka', currency: 'EUR', limit: 1000, ...more }, S)])
+    await expect(a.shop(S, '')).rejects.toThrow('no_shop')
+    await set()
+    const day = dayKey(Date.now())
+    await a.push(C, [mk('category', { name: 'Essen', color: '#e2572b', sort: 0 }, cat), mk('item', { name: 'Pizza', categoryId: cat, price: 300, cost: 110, track: true }, pizza), mk('item', { name: 'Wasser', categoryId: '', price: 100, cost: 20, track: false }, geheim), mk('move', { itemId: pizza, qty: 6, ts: 1, reason: 'buy' })])
+    const model = async () => { const rows = new Map<string, Row>(); for (const r of (await a.pull(C, 0)).rows) rows.set(r.id, r); return derive(rows.values()) }
+    await expect(a.shopLogin(S, 'Max', 'Müller', true)).rejects.toThrow('shop_closed')
+    await set({ orders: true })
+    const shop = await a.shop(S, '') as any
+    expect(shop).toMatchObject({ name: 'Baraka', open: true }); expect(shop.items[0]).toMatchObject({ name: 'Pizza', price: 300, full: 300, left: null })
+    expect(JSON.stringify(shop)).not.toMatch(/cost|110/)
+    expect(await a.shop(S, shop.tag)).toEqual({ tag: shop.tag })
+    // Name: groß/klein und Umlaute egal, neu nur einmal
+    await expect(a.shopLogin(S, 'Max', 'Müller', false)).rejects.toThrow('name_unknown')
+    await expect(a.shopLogin(S, 'Max', '', true)).rejects.toThrow('bad_name')
+    const me = (await a.shopLogin(S, ' max ', 'Müller', true)).id
+    await expect(a.shopLogin(S, 'MAX', 'MÜLLER', true)).rejects.toThrow('name_taken')
+    expect((await a.shopLogin(S, 'MAX', 'MULLER', false)).id).toBe(me)
+    // Bestellen
+    const o1 = id(), order = (oid: string, qty: number, total: number, note = '') => a.shopOrder(S, me, oid, [{ id: pizza, qty }], note, total)
+    await expect(order(id(), 4, 1200)).rejects.toThrow('order_too_big')
+    await expect(order(id(), 1, 1)).rejects.toThrow('price_changed')
+    await expect(order(id(), -1, -300)).rejects.toThrow('item_gone')
+    await expect(a.shopOrder(S, me, id(), [{ id: pizza, qty: 3 }, { id: pizza, qty: -2 }], '', 300)).rejects.toThrow('item_gone')
+    await expect(a.shopOrder(S, id(), id(), [{ id: pizza, qty: 1 }], '', 300)).rejects.toThrow('no_person')
+    await order(o1, 2, 600, ' ohne Käse '); await order(o1, 2, 600)
+    let m = await model()
+    expect(m.orders).toHaveLength(1); expect(m.orders[0]).toMatchObject({ no: 1, name: 'max Müller', note: 'ohne Käse', status: 'new', total: 600 })
+    expect(m.balance.get(me)).toBe(600); expect(m.stock.get(pizza)).toBe(4); expect(m.valid[0]).toMatchObject({ pay: 'tab', total: 600, id: m.orders[0].saleId })
+    const mine = await a.shopMe(S, me)
+    expect(mine.name).toBe('max Müller'); expect(mine).not.toHaveProperty('balance'); expect(mine.orders[0]).toMatchObject({ status: 'new', lines: [{ name: 'Pizza', qty: 2 }] }); expect(JSON.stringify(mine)).not.toContain('cost')
+    // Absagen storniert die Schulden, aber nur solange niemand angefangen hat
+    const { id: _, ...data } = m.orders[0]
+    await a.push(C, [mk('order', { ...data, status: 'making' }, o1)])
+    expect((await a.shopMe(S, me)).orders[0].status).toBe('making')
+    await expect(a.shopCancel(S, me, o1)).rejects.toThrow('too_late')
+    await a.push(C, [mk('order', { ...data, status: 'new' }, o1)])
+    const eva = (await a.shopLogin(S, 'Eva', 'Klein', true)).id
+    await expect(a.shopCancel(S, eva, o1)).rejects.toThrow('bad_order')
+    expect((await a.shopMe(S, eva)).orders).toEqual([])
+    await a.shopCancel(S, me, o1)
+    m = await model(); expect(m.balance.get(me) ?? 0).toBe(0); expect(m.stock.get(pizza)).toBe(6); expect(m.orders[0].status).toBe('cancel')
+    // Überschreibt der Verkäufer die Absage gleichzeitig, bleibt sie abgesagt
+    await a.push(C, [mk('order', { ...data, status: 'making' }, o1)])
+    expect((await model()).orders[0].status).toBe('cancel'); expect((await a.shopMe(S, me)).orders[0].status).toBe('cancel')
+    // Schulden steigen einfach weiter, aber der Vorrat reicht nicht doppelt
+    await order(id(), 3, 900)
+    const both = await Promise.allSettled([order(id(), 2, 600), order(id(), 2, 600)])
+    expect(both.filter(x => x.status === 'fulfilled')).toHaveLength(1)
+    m = await model(); expect(m.balance.get(me)).toBe(1500); expect(heavy(1500, m.settings.limit)).toBe(true); expect(heavy(900, 1000)).toBe(false)
+    await a.push(C, [mk('move', { itemId: pizza, qty: 0, ts: 2, reason: 'count' })])
+    expect(((await a.shop(S, '')) as any).items[0].left).toBe(1)
+    await expect(a.shopOrder(S, eva, id(), [{ id: pizza, qty: 2 }], '', 600)).rejects.toThrow('sold_out')
+    // Aktion gilt auch für Kunden, gleicher Preis wie in der Kasse
+    const { id: _w, ...happy } = { id: '', name: 'Happy', scope: 'cat', ids: [cat], kind: 'percent', value: 15, from: day, until: day }
+    await a.push(C, [mk('offer', happy)])
+    m = await model()
+    const bon = priceCart(m, { lines: [{ key: 'x', itemId: pizza, qty: 1 }], cut: null })
+    expect(((await a.shop(S, '')) as any).items[0]).toMatchObject({ price: bon.total, full: 300, offer: 'Happy' })
+    await a.shopOrder(S, eva, id(), [{ id: pizza, qty: 1 }, { id: geheim, qty: 2 }], '', bon.total + 200)
+    m = await model(); expect(m.valid.find(s => s.personId === eva)!.lines[0]).toMatchObject({ name: 'Pizza', price: 300, off: 45, offer: 'Happy', cost: 110 })
+    // Doppelte Konten zählen zusammen
+    const twin = id(); await a.push(C, [mk('person', { name: 'EVA klein' }, twin), mk('debt', { personId: twin, amount: 500, ts: 1 })])
+    expect((await model()).balance.get(m.people.find(p => p.name === 'Eva Klein')!.id) ?? (await model()).balance.get(twin)).toBe(bon.total + 700)
+    await set({ orders: false }); await expect(a.shopOrder(S, eva, id(), [{ id: geheim, qty: 1 }], '', 100)).rejects.toThrow('shop_closed')
+    for (const q of [`select public.kasse_put('${S}', '${id()}', 'debt', '{}')`, `select public.kasse_shop_who('${S}', '${me}')`, `select * from public.kasse_shop_stock('${S}')`, `select public.kasse_shop_ids('${S}', 'Eva Klein')`])
+      await expect(c.db.query(q)).rejects.toThrow('permission denied')
+  })
+  it('Zeitfenster der Aktionen: Datenbank und Kasse rechnen gleich', async () => {
+    const S = id(), it1 = id(), day = '2026-06-20', tz = process.env.TZ
+    await a.create(S, 'RRRRR-RRRRR'); process.env.TZ = 'Europe/Berlin'
+    try {
+      for (const o of [{ start: '14:00', end: '16:00' }, { start: '22:00', end: '02:00' }, {}, { start: '10:00', end: '10:00' }] as any[]) {
+        const row = mk('offer', { name: 'A', scope: 'item', ids: [it1], kind: 'price', value: 100, from: day, until: day, ...o })
+        await a.push('RRRRR-RRRRR', [row])
+        for (let h = -3; h < 40; h += 1.5) {
+          const t = Date.UTC(2026, 5, 19, 22) + h * 3600000
+          await c.db.exec('reset role'); const r = await c.db.query(`select public.kasse_shop_price('${S}', '${it1}', '{"price":300}', to_timestamp(${t / 1000})) as p`); await c.db.exec('set role anon')
+          expect([o, h, Number(r.rows[0].p.price)]).toEqual([o, h, when({ ...row.data }, t).state === 'on' ? 100 : 300])
+        }
+        await a.push('RRRRR-RRRRR', [{ ...row, deleted: true }])
+      }
+    } finally { if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz }
   })
   it('ohne richtigen Code kommt niemand hinein', async () => {
     await expect(a.pull('CCCCC-CCCCC', 0)).rejects.toThrow('bad_code')

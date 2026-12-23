@@ -9,7 +9,8 @@ Kasse für einen Verkaufsstand: kassieren, Vorräte, Statistik und Schulden. Lä
 - **Artikel**: eigene Kategorien und Artikel mit Icon, eigenem Foto oder nur Text, Suche, Bestand
 - **Einkaufszettel**: lernt aus jedem Verkaufstag, was wann leer ist und wie viel du brauchst
 - **Statistik**: Plus, Umsatz, Renner, Verlauf, Ausgaben, Storno, Export für Excel
-- **Konten**: ein Konto pro Person, vorher eingezahlt ist Guthaben, unter null sind es Schulden
+- **Konten**: ein Konto pro Person, vorher eingezahlt ist Guthaben, unter null sind es Schulden, ab einem Betrag rot markiert
+- **Bestellungen**: Kunden bestellen über Link oder QR-Code (`#bestellen/<Stand>`) mit Vor- und Nachnamen, bis 10 € pro Bestellung. Der Betrag landet sofort auf dem Konto, Kasse und Zentrale sehen alles live
 - **Einkaufsliste**: was fertig ist, was bald fertig ist und was sich bis zum letzten Tag noch lohnt
 - **Zentrale**: alle Stände mit Vergleich, Vorräten, Statistik und Codes, nur mit Admin-Key. Angelegt wird er im SQL-Editor: `select public.kasse_hq_create('15 eigene Zeichen')`
 - **Tour**: führt beim ersten Öffnen durch alle Bereiche, Texte in `src/ui/Tour.tsx`
@@ -33,6 +34,8 @@ Für ein anderes Projekt: [`supabase/setup.sql`](supabase/setup.sql) dort im SQL
 
 **Sicherheit:** Es gibt keine Konten. Wer den Stand-Code kennt, sieht und ändert alles, auch die Schulden. Unter „Stand“ lässt sich ein neuer Code machen, dann gilt der alte nicht mehr. Gehört der Stand zu einer Zentrale, geht das nur dort. Alle Stand-Codes liegen lesbar in der Datenbank (Ansicht `kasse_codes`), von außen ist sie gesperrt.
 
+Kunden bekommen nie den Stand-Code, sondern nur den Bestell-Link. Darüber sind Name, Preis und Bild der Artikel lesbar, dazu die eigenen Bestellungen der letzten 24 Stunden, keine Einkaufspreise und keine Schulden. Es gibt dort kein Passwort: Wer Vor- und Nachnamen einer Person kennt, kann in ihrem Namen bestellen. Preise, Vorrat und die 10 € prüft die Datenbank (`kasse_shop_...`).
+
 ## Sicherungen
 
 Die Datenbank sichert jeden Stand zweimal am Tag (3 und 15 Uhr Weltzeit), wenn sich etwas geändert hat. Die letzten 10 bleiben. Zurückholen: Zentrale → Stand → Sicherungen.
@@ -45,7 +48,7 @@ In [`src/news.json`](src/news.json) oben einen Eintrag mit höherem `v` einfüge
 
 | Ort | Inhalt |
 |---|---|
-| `src/pages` | die fünf Bereiche und der Startbildschirm |
+| `src/pages` | die Bereiche, der Startbildschirm und die Seite für Kunden (`Bestellen.tsx`) |
 | `src/lib/store.ts` | Speichern auf dem Gerät und Abgleich |
 | `src/lib/stats.ts` | Statistik und Prognose |
 | `supabase/setup.sql` | Tabellen und Zugriffsregeln |

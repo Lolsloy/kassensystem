@@ -31,7 +31,7 @@ export function Stand() {
           <Field label="Währung"><select value={s.currency} onChange={e => set({ currency: e.target.value as 'EUR' })}><option value="EUR">Euro</option><option value="CHF">Franken</option></select></Field>
         </div>
         <Field label="Einkauf planen für" hint="So viele Verkaufstage soll der Vorrat reichen."><select value={Math.min(5, s.horizon)} onChange={e => set({ horizon: +e.target.value })}>{[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n} {n === 1 ? 'Verkaufstag' : 'Verkaufstage'}</option>)}</select></Field>
-        <Field label="Höchste Schulden pro Person" hint="Darüber geht „Auf Konto“ erst wieder nach einer Zahlung."><input inputMode="decimal" value={limit} onChange={e => setLimit(e.target.value)} onBlur={() => { const c = parseMoney(limit), v = c === null || c < 0 ? s.limit : c; if (v !== s.limit) set({ limit: v }); setLimit(centsToInput(v)) }} /></Field>
+        <Field label="Schulden markieren ab" hint="Wer so viel oder mehr schuldet, wird rot markiert. Gesperrt wird niemand."><input inputMode="decimal" value={limit} onChange={e => setLimit(e.target.value)} onBlur={() => { const c = parseMoney(limit), v = c === null || c < 0 ? s.limit : c; if (v !== s.limit) set({ limit: v }); setLimit(centsToInput(v)) }} /></Field>
         <OpenDays value={{ from: s.from, until: s.until }} onChange={set} />
         <label className="check"><input type="checkbox" checked={s.change !== false} onChange={e => set({ change: e.target.checked })} /><span>Rückgeld beim Kassieren ausrechnen</span></label>
       </section>
