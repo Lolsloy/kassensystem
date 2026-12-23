@@ -470,3 +470,13 @@ textarea { font: inherit; color: inherit; width: 100%; min-width: 0; padding: 11
 .mine.ready .track li { color: #fff; } .mine.ready .track .now i { background: var(--sun); }
 @media (max-width: 380px) { nav a { font-size: 10px; } }
 .order .actions { flex-wrap: nowrap; } .order .actions .btn { white-space: nowrap; } .order .actions .btn.main { flex: 1 1 auto; } .order .actions .btn:not(.main) { flex: 0 1 auto; }
+
+/* Konto, Verlauf, Verkäufer */
+.guest .tabs { padding-top: 16px; } .guest .tabs + .awning { margin-top: 16px; } .tabs .seg { width: 100%; max-width: 420px; margin: 0 auto; } .tabs .seg button { flex: 1; min-height: 44px; }
+.bell { position: relative; } .bell em { position: absolute; top: -7px; right: -7px; min-width: 22px; padding: 0 5px; border-radius: 11px; background: #c62f4b; color: #fff; font: 700 13px/22px var(--body); }
+.mybalance { align-items: center; flex-wrap: nowrap; } .mybalance.owe strong { color: #ffb3c0; } .mybalance p { max-width: 34ch; margin-top: 6px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 10px; } .facts div { background: var(--soft); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column-reverse; justify-content: flex-end; min-width: 0; } .guest .facts div { background: var(--card); box-shadow: var(--shadow); }
+.facts dt { font-size: 13px; color: var(--ink2); } .facts dd { font: 750 20px/1.2 var(--display); font-variant-numeric: tabular-nums; }
+.history { display: grid; gap: 14px; } .history h4 { margin: 0; font: 650 14px/1.2 var(--body); color: var(--ink2); } .history .seg button { flex: 1; }
+.namelink { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; font: inherit; color: inherit; } .namelink:hover { text-decoration-color: currentColor; }
+.seller { width: 100%; } .seller small { display: block; margin-top: 4px; } .sellerview { display: grid; gap: 20px; }

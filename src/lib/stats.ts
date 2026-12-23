@@ -130,15 +130,21 @@ export function habits(m: Model) {
 /** Auf Konten eingezahltes Geld: abbezahlte Schulden und neues Guthaben. */
 export const paidIn = (m: Model, from: number, to: number) => m.debts.reduce((a, d) => a + (d.amount < 0 && d.ts >= from && d.ts < to ? -d.amount : 0), 0)
 
+interface Sold { name: string; revenue: number; count: number; items: Map<string, number>; cash: number; card: number; tab: number; paid: number; owed: Map<string, number>; sales: Model['valid'] }
+/** Pro Verkäufer: Umsatz, Artikel und wem er wie viel aufgeschrieben hat. */
 export function sellers(m: Model, from: number, to: number) {
-  const map = new Map<string, { name: string; revenue: number; count: number; items: Map<string, number> }>()
+  const map = new Map<string, Sold>(), who = new Map(m.people.map(p => [p.id, p.name]))
+  const get = (seller?: string) => { const name = (seller ?? '').trim(), k = fold(name); let x = map.get(k); if (!x) map.set(k, x = { name, revenue: 0, count: 0, items: new Map(), cash: 0, card: 0, tab: 0, paid: 0, owed: new Map(), sales: [] }); return x }
+  const owe = (x: Sold, id: string | undefined, n: number) => { const p = who.get(id ?? '') ?? 'Gelöschte Person'; x.owed.set(p, (x.owed.get(p) ?? 0) + n) }
   for (const s of m.valid) if (s.ts >= from && s.ts < to) {
     // „ahmed“ und „Ahmed “ sind dieselbe Person
-    const name = (s.seller ?? '').trim(), k = fold(name), x = map.get(k) ?? { name, revenue: 0, count: 0, items: new Map<string, number>() }
-    x.revenue += s.total; x.count++; map.set(k, x)
+    const x = get(s.seller)
+    x.revenue += s.total; x.count++; x[s.pay] += s.total; x.sales.push(s)
+    if (s.pay === 'tab') owe(x, s.personId, s.total)
     for (const l of s.lines) x.items.set(l.name, (x.items.get(l.name) ?? 0) + l.qty)
   }
-  return [...map.values()].map(x => ({ ...x, items: [...x.items].sort((a, b) => b[1] - a[1]) })).sort((a, b) => b.revenue - a.revenue)
+  for (const d of m.debts) if (d.seller && d.ts >= from && d.ts < to) { const x = get(d.seller); if (d.amount < 0) x.paid -= d.amount; else owe(x, d.personId, d.amount) }
+  return [...map.values()].map(x => ({ ...x, items: [...x.items].sort((a, b) => b[1] - a[1]), owed: [...x.owed].sort((a, b) => b[1] - a[1]) })).sort((a, b) => b.revenue - a.revenue)
 }
 
 export function heat(m: Model) {

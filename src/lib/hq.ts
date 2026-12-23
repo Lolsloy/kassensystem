@@ -125,7 +125,7 @@ export function align(stalls: Stall[]): Stall[] {
 export function merge(stalls: Stall[]): Model {
   const m = derive([])
   for (const { model } of stalls) {
-    m.sales.push(...model.sales); m.valid.push(...model.valid); m.expenses.push(...model.expenses); m.debts.push(...model.debts)
+    m.sales.push(...model.sales); m.valid.push(...model.valid); m.expenses.push(...model.expenses); m.debts.push(...model.debts); m.people.push(...model.people)
     model.itemById.forEach((i, id) => { if (!m.itemById.has(id)) m.itemById.set(id, i) })
     m.settings.goal += model.settings.goal
   }

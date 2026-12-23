@@ -1,5 +1,5 @@
 import { motion } from 'motion/react'
-import { ArrowLeft, Copy, Download, Eye, EyeOff, History, KeyRound, LogOut, Plus, Settings2, Store, Trash2, Unlink } from 'lucide-react'
+import { ArrowLeft, Copy, Download, Eye, EyeOff, History as HistoryIcon, KeyRound, LogOut, Plus, Settings2, Store, Trash2, Unlink } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { cleanCode } from '../lib/code'
 import { setCart } from '../lib/cart'
@@ -7,12 +7,14 @@ import { search } from '../lib/search'
 import { date, money, num, setCurrency, time } from '../lib/format'
 import type { Backup } from '../lib/cloud'
 import { addStall, align, backupNow, closeHq, createStall, deleteStall, listBackups, merge, openHq, refresh, removeStall, renewHqCode, renewStallCode, restoreBackup, setPerson, stallBackup, useHq, type Stall } from '../lib/hq'
+import { historyOf } from '../lib/history'
 import { heavy } from '../lib/model'
 import { topItems, totals, shopping } from '../lib/stats'
 import { joinStand, useKasse } from '../lib/store'
 import { Empty, Field, Modal, Pic, Seg, toast } from '../ui/base'
 import { Bar, Heatmap, Hero, Hours, Paid, Sellers, TopList, useRange, Verlauf, Why, type Range } from '../ui/StatBlocks'
 import { useNow } from '../ui/Offers'
+import { Facts, History } from '../ui/History'
 import { isOpen, OrderList } from '../ui/Orders'
 import { OpenDays, type Open } from '../ui/OpenDays'
 import { lasts } from './Artikel'
@@ -131,15 +133,17 @@ function Matrix({ stalls, r }: { stalls: Stall[]; r: Range }) {
 }
 
 function People({ stalls }: { stalls: Stall[] }) {
-  const [q, setQ] = useState(''), [ask, setAsk] = useState(''), [busy, setBusy] = useState(false)
+  const [q, setQ] = useState(''), [ask, setAsk] = useState(''), [busy, setBusy] = useState(false), [open, setOpen] = useState('')
   const all = stalls.flatMap(s => s.model.people.map(p => ({ s, p, b: s.model.balance.get(p.id) ?? 0 })))
+  const one = all.find(x => x.p.id === open), log = one ? historyOf(one.s.model, one.p.id) : [], fmt = (c: number) => (c / 100).toLocaleString('de-DE', { style: 'currency', currency: one?.s.model.settings.currency ?? 'EUR' })
   const list = search(all, q, x => x.p.name).sort((a, b) => b.b - a.b)
   const text = (b: number, s: Stall) => { const v = (Math.abs(b) / 100).toFixed(2).replace('.', ',') + (s.model.settings.currency === 'EUR' ? ' €' : ' CHF'); return b > 0 ? `${v} Schulden` : b < 0 ? `${v} Guthaben` : 'ausgeglichen' }
   const del = (x: (typeof all)[number]) => { setBusy(true); setPerson(x.s, x.p.id, true).then(() => { setAsk(''); toast(`${x.p.name} gelöscht`, { undo: () => { setPerson(x.s, x.p.id, false).catch(bad) } }) }, bad).finally(() => setBusy(false)) }
   return <section className="card full"><div className="card-head"><h2>Personen</h2>{all.length > 5 && <input className="personq" value={q} onChange={e => setQ(e.target.value)} placeholder="Name suchen" aria-label="Person suchen" />}</div>
-    {!list.length ? <p className="muted">{all.length ? 'Niemand gefunden.' : 'Noch keine Konten.'}</p> : <ul className="rows tallrows">{list.map(x => <li key={x.p.id}><Pic name={x.p.name} size={38} /><div className="grow"><b>{x.p.name}</b><small>{x.s.name}, {heavy(x.b, x.s.model.settings.limit) ? <span className="mark">{text(x.b, x.s)}</span> : text(x.b, x.s)}</small>
+    {!list.length ? <p className="muted">{all.length ? 'Niemand gefunden.' : 'Noch keine Konten.'}</p> : <ul className="rows tallrows">{list.map(x => <li key={x.p.id}><Pic name={x.p.name} size={38} /><div className="grow"><button className="plain namelink" onClick={() => setOpen(x.p.id)}><b>{x.p.name}</b></button><small>{x.s.name}, {heavy(x.b, x.s.model.settings.limit) ? <span className="mark">{text(x.b, x.s)}</span> : text(x.b, x.s)}</small>
       {ask === x.p.id && <div className="actions askdel"><small className="err">{x.b ? `Achtung, ${text(x.b, x.s)} gehen damit verloren.` : 'Wirklich löschen?'}</small><button className="btn" onClick={() => setAsk('')}>Abbrechen</button><button className="btn danger" disabled={busy} onClick={() => del(x)}>Löschen</button></div>}</div>
       {ask !== x.p.id && <button className="round" aria-label={`${x.p.name} löschen`} onClick={() => setAsk(x.p.id)}><Trash2 size={18} /></button>}</li>)}</ul>}
+    <Modal open={!!one} onClose={() => setOpen('')} title={one?.p.name ?? ''}>{one && <><div className={'balance' + (one.b > 0 ? ' owe' : one.b < 0 ? ' paid' : '')}><span>{one.s.name}: {one.b > 0 ? 'Schulden' : one.b < 0 ? 'Guthaben' : 'ausgeglichen'}</span><strong>{fmt(Math.abs(one.b))}</strong></div><Facts list={log} fmt={fmt} /><h3>Verlauf</h3><History list={log} balance={one.b} fmt={fmt} /></>}</Modal>
   </section>
 }
 
@@ -183,7 +187,7 @@ function Manage({ s, onDone }: { s: Stall; onDone: () => void }) {
         <div className="actions"><button type="button" className="btn" onClick={() => setAsk(null)}>Abbrechen</button><button className="btn danger" disabled={busy || typed !== s.code}>Endgültig löschen</button></div></form>
       : ask === 'back' ? <Backups s={s} onBack={() => setAsk(null)} />
       : ask === 'out' ? <div className="balance"><p>Der Stand läuft normal weiter, du siehst ihn hier nur nicht mehr. Schreib dir vorher den Code auf, damit du ihn wieder dazuholen kannst.</p><div className="actions"><button className="btn" onClick={() => setAsk(null)}>Abbrechen</button><button className="btn danger" disabled={busy} onClick={() => run(removeStall(s.id), 'Aus der Zentrale entfernt', onDone)}>Entfernen</button></div></div>
-      : <div className="actions"><button className="btn quiet" onClick={() => setAsk('back')}><History size={18} />Sicherungen</button><button className="btn quiet" onClick={() => setAsk('code')}><KeyRound size={18} />Neuer Code</button><button className="btn danger" onClick={() => setAsk('out')}><Unlink size={18} />Aus Zentrale entfernen</button><button className="btn danger" onClick={() => { setTyped(''); setAsk('del') }}><Trash2 size={18} />Stand löschen</button></div>}
+      : <div className="actions"><button className="btn quiet" onClick={() => setAsk('back')}><HistoryIcon size={18} />Sicherungen</button><button className="btn quiet" onClick={() => setAsk('code')}><KeyRound size={18} />Neuer Code</button><button className="btn danger" onClick={() => setAsk('out')}><Unlink size={18} />Aus Zentrale entfernen</button><button className="btn danger" onClick={() => { setTyped(''); setAsk('del') }}><Trash2 size={18} />Stand löschen</button></div>}
   </>
 }
 

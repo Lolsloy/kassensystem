@@ -62,6 +62,9 @@ export function derive(all: Iterable<Row>): Model {
   // Kunde sagt ab, während der Verkäufer gerade anfängt: der stornierte Verkauf entscheidet
   const dead = new Set(m.sales.filter(s => s.void).map(s => s.id))
   m.orders = m.orders.map(o => (dead.has(o.saleId) && o.status !== 'no' ? { ...o, status: 'cancel' as const } : o)).sort((a, b) => a.ts - b.ts)
+  // Eine Bestellung zählt bei dem Verkäufer, der sie angenommen hat
+  const by = new Map(m.orders.filter(o => o.seller).map(o => [o.saleId, o.seller!]))
+  if (by.size) for (const s of m.sales) s.seller ||= by.get(s.id)
   m.valid = m.sales.filter(s => !s.void)
   const bump = (map: Map<string, number>, k: string, n: number) => map.set(k, (map.get(k) ?? 0) + n)
   m.moves.forEach(x => bump(m.stock, x.itemId, x.qty))

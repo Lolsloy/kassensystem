@@ -2,9 +2,11 @@ import { AnimatePresence, motion } from 'motion/react'
 import { ArrowDownLeft, ArrowUpRight, Pencil, Plus, Search, Trash2, UserPlus, X } from 'lucide-react'
 import { useState } from 'react'
 import { search } from '../lib/search'
-import { date, money, parseMoney, same } from '../lib/format'
+import { money, parseMoney, same } from '../lib/format'
+import { historyOf } from '../lib/history'
 import { heavy } from '../lib/model'
 import { add, patch, remove, useKasse } from '../lib/store'
+import { Facts, History } from '../ui/History'
 import { Count, Empty, Field, Modal, Pic, Seg, toast } from '../ui/base'
 
 export function Schulden() {
@@ -44,14 +46,14 @@ export function Schulden() {
 const stateOf = (n: number) => (n > 0 ? `${money(n)} Schulden` : n < 0 ? `${money(-n)} Guthaben` : 'ausgeglichen')
 /** Name hat diesen Betrag gegeben. Gibt es die Person schon, kommt es auf ihr Konto. */
 function GiveForm({ onDone }: { onDone: () => void }) {
-  const { model: m } = useKasse()
+  const { model: m, meta } = useKasse()
   const [name, setName] = useState(''), [v, setV] = useState(''), [note, setNote] = useState('')
   const c = parseMoney(v), who = m.people.find(p => same(p.name, name)), bal = who ? m.balance.get(who.id) ?? 0 : 0
   const hints = who ? [] : search(m.people, name, p => p.name).slice(0, 6), ok = !!name.trim() && c !== null && c > 0
   return <form onSubmit={e => {
     e.preventDefault(); if (!ok) return
     const personId = who?.id ?? add('person', { name: name.trim() })
-    const d = add('debt', { personId, amount: -c, ts: Date.now(), ...(note.trim() ? { note: note.trim() } : {}) })
+    const d = add('debt', { personId, amount: -c, ts: Date.now(), ...(note.trim() ? { note: note.trim() } : {}), ...(meta?.seller ? { seller: meta.seller } : {}) })
     toast(`${who?.name ?? name.trim()} hat ${money(c)} gegeben`, { undo: () => remove(d, ...(who ? [] : [personId])) }); onDone()
   }}>
     <Field label="Wer hat bezahlt?"><input autoFocus value={name} onChange={e => setName(e.target.value)} maxLength={40} placeholder="Name" autoComplete="off" /></Field>
@@ -64,21 +66,18 @@ function GiveForm({ onDone }: { onDone: () => void }) {
   </form>
 }
 
-function PersonView({ id, onDone }: { id: string; onDone: () => void }) {
-  const { model: m } = useKasse()
+export function PersonView({ id, onDone }: { id: string; onDone: () => void }) {
+  const { model: m, meta } = useKasse()
   const p = m.people.find(x => x.id === id)!, bal = m.balance.get(id) ?? 0
   const [mode, setMode] = useState<'pay' | 'owe'>('pay'), [v, setV] = useState(''), [note, setNote] = useState('')
   const [edit, setEdit] = useState(false), [name, setName] = useState(p.name)
   const ids = [id, ...(p.also ?? [])], taken = m.people.some(x => x.id !== id && same(x.name, name))
   const c = parseMoney(v), ok = c !== null && c > 0
   const book = (amount: number) => {
-    const d = add('debt', { personId: id, amount, ts: Date.now(), ...(note.trim() ? { note: note.trim() } : {}) })
+    const d = add('debt', { personId: id, amount, ts: Date.now(), ...(note.trim() ? { note: note.trim() } : {}), ...(meta?.seller ? { seller: meta.seller } : {}) })
     setV(''); setNote(''); toast(amount < 0 ? `${money(-amount)} eingezahlt` : `${money(amount)} abgezogen`, { undo: () => remove(d) })
   }
-  const log = [
-    ...m.debts.filter(d => d.personId === id).map(d => ({ id: d.id, ts: d.ts, amount: d.amount, text: d.note || (d.amount < 0 ? 'Eingezahlt' : 'Abgezogen'), debt: true })),
-    ...m.valid.filter(s => s.personId === id).map(s => ({ id: s.id, ts: s.ts, amount: s.total, text: s.lines.map(l => `${l.qty}× ${l.name}`).join(', '), debt: false })),
-  ].sort((a, b) => b.ts - a.ts)
+  const log = historyOf(m, id)
   return <>
     <div className={'balance' + (bal > 0 ? ' owe' : bal < 0 ? ' paid' : '')}><span>{bal > 0 ? 'Schuldet dir' : bal < 0 ? 'Hat Guthaben' : 'Ausgeglichen'}</span><strong><Count value={Math.abs(bal)} format={money} /></strong>
       {bal > 0 && <button className="btn main" onClick={() => book(-bal)}>Hat alles bezahlt</button>}</div>
@@ -89,8 +88,9 @@ function PersonView({ id, onDone }: { id: string; onDone: () => void }) {
       {ok && <p className="muted">Danach: {(n => (n > 0 ? `${money(n)} Schulden` : n < 0 ? `${money(-n)} Guthaben` : 'ausgeglichen'))(bal + (mode === 'pay' ? -c : c))}</p>}
       <button className="btn main" disabled={!ok}>{mode === 'owe' ? 'Vom Konto abziehen' : 'Einzahlung eintragen'}</button>
     </form>
+    {log.length > 0 && <Facts list={log} />}
     <h3>Verlauf</h3>
-    {log.length ? <ul className="rows log">{log.map(l => <li key={l.id}><div className="grow"><b>{l.text}</b><small>{date(l.ts)}</small></div><strong className={l.amount > 0 ? 'owe' : 'paid'}>{l.amount > 0 ? '+' : '−'}{money(Math.abs(l.amount))}</strong>{l.debt && <button className="round" aria-label="Eintrag löschen" onClick={() => { remove(l.id); toast('Eintrag gelöscht', { undo: () => patch('debt', l.id, {}) }) }}><Trash2 size={16} /></button>}</li>)}</ul> : <p className="muted">Noch keine Einträge.</p>}
+    <History list={log} balance={bal} onDelete={x => { remove(x); toast('Eintrag gelöscht', { undo: () => patch('debt', x, {}) }) }} />
     {edit ? <form className="inline" onSubmit={e => { e.preventDefault(); if (taken) toast(`„${name.trim()}“ gibt es schon`, { bad: true }); else if (name.trim()) { ids.forEach(i => patch('person', i, { name: name.trim() })); setEdit(false) } }}><input autoFocus value={name} onChange={e => setName(e.target.value)} maxLength={40} aria-label="Name" /><button className="btn main">Speichern</button></form>
       : <div className="actions"><button className="btn quiet" onClick={() => setEdit(true)}><Pencil size={16} />Umbenennen</button>
         <button className="btn danger" disabled={bal !== 0} title={bal ? 'Geht erst, wenn alles ausgeglichen ist' : ''} onClick={() => { remove(...ids); toast(`${p.name} gelöscht`, { undo: () => ids.forEach(i => patch('person', i, {})) }); onDone() }}><Trash2 size={16} />Löschen</button></div>}

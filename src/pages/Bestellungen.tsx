@@ -6,12 +6,13 @@ import { Empty, Modal, Seg } from '../ui/base'
 import { useNow } from '../ui/Offers'
 import { isOpen, OrderList } from '../ui/Orders'
 import { ShopLink } from '../ui/ShopLink'
+import { PersonView } from './Schulden'
 import { QrCode, Search, X } from 'lucide-react'
 
 const KEY = 'kasse-bestell-folge'
 export function Bestellungen() {
   const { model: m, meta } = useKasse(), now = useNow()
-  const [first, setFirst] = useState<'old' | 'new'>(() => (localStorage.getItem(KEY) === 'new' ? 'new' : 'old')), [link, setLink] = useState(false), [q, setQ] = useState('')
+  const [first, setFirst] = useState<'old' | 'new'>(() => (localStorage.getItem(KEY) === 'new' ? 'new' : 'old')), [link, setLink] = useState(false), [q, setQ] = useState(''), [who, setWho] = useState<string | null>(null)
   const on = !!m.settings.orders, can = !!cloud && !meta!.demo
   const turn = (orders: boolean) => patch('settings', meta!.standId, { orders })
   const today = m.orders.filter(o => isOpen(o) || o.ts >= dayStart(Date.now())), find = q.trim()
@@ -20,7 +21,7 @@ export function Bestellungen() {
   const sort = (l: typeof m.orders) => (first === 'old' ? l : [...l].reverse())
   const todo = sort(all.filter(o => o.status === 'new' || o.status === 'making')), ready = sort(all.filter(o => o.status === 'ready'))
   const past = all.filter(o => !isOpen(o)).reverse()
-  const seller = meta!.seller
+  const seller = meta!.seller, person = m.people.find(p => p.id === who), onPerson = (id: string) => setWho(m.people.find(p => p.id === id)?.id ?? null)
   return <div className="page narrow">
     <div className="bar"><h1>Bestellungen</h1>{on && can && <button className="btn main" onClick={() => setLink(true)}><QrCode size={18} />Link für Kunden</button>}</div>
     {!can ? <Empty icon="shopping-bags" title="Kunden bestellen am Handy"><p>Das geht mit deinem eigenen Stand, im Beispiel nicht.</p></Empty> : <>
@@ -29,10 +30,11 @@ export function Bestellungen() {
       {find && !all.length && <Empty icon="label" title={`Keine Bestellung zu „${find}“`}><p>Gesucht wird in allen offenen und in den heutigen.</p></Empty>}
       {todo.length + ready.length > 1 && <Seg label="Reihenfolge" value={first} onChange={v => { setFirst(v); localStorage.setItem(KEY, v) }} options={[['old', 'Älteste oben'], ['new', 'Neueste oben']]} />}
       {!todo.length && !ready.length && !find && on && <Empty icon="shopping-bags" title="Gerade ist nichts offen"><p>Neue Bestellungen erscheinen hier von selbst, mit einem Ton.</p></Empty>}
-      {!!todo.length && <><h2>Zu machen ({todo.length})</h2><OrderList orders={todo} {...{ now, seller, m }} /></>}
-      {!!ready.length && <><h2>Wartet auf Abholung ({ready.length})</h2><OrderList orders={ready} {...{ now, seller, m }} /></>}
-      {!!past.length && <details key={find ? 'such' : 'alle'} open={!!find}><summary>Heute erledigt ({past.length})</summary><OrderList orders={past} {...{ now, seller, m }} /></details>}
+      {!!todo.length && <><h2>Zu machen ({todo.length})</h2><OrderList orders={todo} {...{ now, seller, m, onPerson }} /></>}
+      {!!ready.length && <><h2>Wartet auf Abholung ({ready.length})</h2><OrderList orders={ready} {...{ now, seller, m, onPerson }} /></>}
+      {!!past.length && <details key={find ? 'such' : 'alle'} open={!!find}><summary>Heute erledigt ({past.length})</summary><OrderList orders={past} {...{ now, seller, m, onPerson }} /></details>}
     </>}
+    <Modal open={!!person} onClose={() => setWho(null)} title={person?.name ?? ''}>{person && <PersonView id={person.id} onDone={() => setWho(null)} />}</Modal>
     <Modal open={link} onClose={() => setLink(false)} title="Link für Kunden"><ShopLink stand={meta!.standId} name={m.settings.name} /></Modal>
   </div>
 }

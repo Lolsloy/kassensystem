@@ -254,7 +254,7 @@ grant execute on function public.kasse_icon_use(text) to service_role;
 -- Bestellungen: Kunden bestellen über den Link #bestellen/<Stand>, ohne Stand-Code.
 -- Sie melden sich nur mit Vor- und Nachnamen an. Preis und Vorrat prüft immer die Datenbank, nie das Handy des Kunden.
 -- Eine Bestellung bucht sofort einen Verkauf „auf Konto“; abgelehnt oder abgesagt wird er storniert.
--- Von außen sichtbar sind nur Name, Preis und Bild der Artikel, nie Einkaufspreise, Verkäufe, Schulden oder andere Personen.
+-- Von außen sichtbar sind nur Name, Preis und Bild der Artikel, dazu das eigene Konto mit Verlauf. Nie Einkaufspreise, Verkäufernamen oder andere Personen.
 create or replace function public.kasse_fold(p text) returns text
 language sql immutable set search_path = '' as $$
   select regexp_replace(normalize(replace(lower(regexp_replace(btrim(coalesce(p, '')), '\s+', ' ', 'g')), 'ß', 'ss'), NFD), '[\u0300-\u036f]', '', 'g')
@@ -367,11 +367,31 @@ language plpgsql security definer stable set search_path = '' as $$
 declare s jsonb := public.kasse_shop_settings(p_stand); w jsonb := public.kasse_shop_who(p_stand, p_person);
 begin
   return jsonb_build_object('name', w->'name', 'open', coalesce((s->>'orders')::boolean, false),
+    'balance', (select coalesce(sum(case r.kind when 'sale' then (r.data->>'total')::numeric else (r.data->>'amount')::numeric end), 0) from public.kasse_rows r where r.stand_id = p_stand and not r.deleted and w->'ids' ? (r.data->>'personId')
+      and (r.kind = 'debt' or (r.kind = 'sale' and r.data->>'pay' = 'tab' and r.data->>'void' is distinct from 'true'))),
+    -- ändert sich, sobald es im Verlauf etwas Neues gibt
+    'rev', (select coalesce(max(r.rev), 0) from public.kasse_rows r where r.stand_id = p_stand and r.kind in ('order', 'sale', 'debt') and w->'ids' ? (r.data->>'personId')),
     'orders', (select coalesce(jsonb_agg(jsonb_build_object('id', o.id, 'no', o.data->'no', 'ts', o.data->'ts', 'total', o.data->'total', 'note', o.data->'note',
         'status', case when o.data->>'status' <> 'no' and exists (select 1 from public.kasse_rows v where v.stand_id = p_stand and v.id = (o.data->>'saleId')::uuid and v.data->>'void' = 'true') then 'cancel' else o.data->>'status' end,
         'lines', (select jsonb_agg(jsonb_build_object('name', l->'name', 'qty', l->'qty')) from jsonb_array_elements(o.data->'lines') l)) order by (o.data->>'ts')::numeric desc), '[]')
       from (select id, data from public.kasse_rows where stand_id = p_stand and kind = 'order' and not deleted and w->'ids' ? (data->>'personId')
         and (data->>'ts')::numeric > extract(epoch from now()) * 1000 - 86400000 order by (data->>'ts')::numeric desc limit 20) o));
+end $$;
+
+-- Verlauf eines Kunden: Bestellungen, Aufgeschriebenes und Zahlungen, die neuesten 300.
+create or replace function public.kasse_shop_history(p_stand uuid, p_person uuid) returns jsonb
+language plpgsql security definer stable set search_path = '' as $$
+declare w jsonb := public.kasse_shop_who(p_stand, p_person);
+begin
+  -- Notizen des Verkäufers zu Buchungen, Einkaufspreise und Verkäufernamen bleiben draußen.
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', e.id, 'ts', e.data->'ts', 'type', e.kind, 'amount', case e.kind when 'debt' then (e.data->>'amount')::numeric when 'order' then case when e.state in ('no', 'cancel') then 0 else (e.data->>'total')::numeric end else (e.data->>'total')::numeric end)
+      || case when e.kind = 'debt' then '{}'::jsonb else jsonb_build_object('total', e.data->'total', 'lines', (select jsonb_agg(jsonb_build_object('name', l->'name', 'qty', l->'qty')) from jsonb_array_elements(e.data->'lines') l)) end
+      || case when e.kind = 'order' then jsonb_build_object('no', e.data->'no', 'note', e.data->'note', 'status', e.state, 'at', e.data->'at') else '{}'::jsonb end order by (e.data->>'ts')::numeric desc), '[]')
+    from (select r.id, r.kind, r.data, case when r.kind = 'order' and r.data->>'status' <> 'no' and exists (select 1 from public.kasse_rows v where v.stand_id = p_stand and v.id = (r.data->>'saleId')::uuid and v.data->>'void' = 'true') then 'cancel' else r.data->>'status' end as state
+      from public.kasse_rows r where r.stand_id = p_stand and not r.deleted and w->'ids' ? (r.data->>'personId')
+        and (r.kind in ('order', 'debt') or (r.kind = 'sale' and r.data->>'pay' = 'tab' and r.data->>'void' is distinct from 'true'
+          and not exists (select 1 from public.kasse_rows o where o.stand_id = p_stand and o.kind = 'order' and not o.deleted and o.data->>'saleId' = r.id::text)))
+      order by (r.data->>'ts')::numeric desc limit 300) e);
 end $$;
 
 -- p_items: [{"id": Artikel, "qty": Anzahl}]. p_total ist die Summe, die der Kunde gesehen hat.
@@ -426,9 +446,9 @@ begin
 end $$;
 
 revoke execute on function public.kasse_fold(text), public.kasse_put(uuid, uuid, text, jsonb), public.kasse_shop_settings(uuid), public.kasse_shop_ids(uuid, text), public.kasse_shop_who(uuid, uuid),
-  public.kasse_shop_stock(uuid), public.kasse_shop_price(uuid, uuid, jsonb, timestamptz), public.kasse_shop(uuid, text), public.kasse_shop_login(uuid, text, text, boolean), public.kasse_shop_me(uuid, uuid),
+  public.kasse_shop_stock(uuid), public.kasse_shop_price(uuid, uuid, jsonb, timestamptz), public.kasse_shop(uuid, text), public.kasse_shop_login(uuid, text, text, boolean), public.kasse_shop_me(uuid, uuid), public.kasse_shop_history(uuid, uuid),
   public.kasse_shop_order(uuid, uuid, uuid, jsonb, text, int), public.kasse_shop_cancel(uuid, uuid, uuid) from public, anon, authenticated;
-grant execute on function public.kasse_shop(uuid, text), public.kasse_shop_login(uuid, text, text, boolean), public.kasse_shop_me(uuid, uuid),
+grant execute on function public.kasse_shop(uuid, text), public.kasse_shop_login(uuid, text, text, boolean), public.kasse_shop_me(uuid, uuid), public.kasse_shop_history(uuid, uuid),
   public.kasse_shop_order(uuid, uuid, uuid, jsonb, text, int), public.kasse_shop_cancel(uuid, uuid, uuid) to anon, authenticated;
 
 -- Sicherungen: zweimal am Tag jeder Stand, der sich geändert hat. Die letzten 10 je Stand bleiben.

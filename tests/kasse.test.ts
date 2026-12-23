@@ -11,6 +11,7 @@ const { align, merge } = await import('../src/lib/hq')
 const { priceCart, saleLine, when } = await import('../src/lib/offers')
 const { sellerName } = await import('../src/lib/name')
 const { cleanCode } = await import('../src/lib/code')
+const { after, historyOf, notices, summary } = await import('../src/lib/history')
 const { search } = await import('../src/lib/search')
 const { matches, parseMoney } = await import('../src/lib/format')
 
@@ -223,7 +224,7 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     expect(m.orders).toHaveLength(1); expect(m.orders[0]).toMatchObject({ no: 1, name: 'max Müller', note: 'ohne Käse', status: 'new', total: 600 })
     expect(m.balance.get(me)).toBe(600); expect(m.stock.get(pizza)).toBe(4); expect(m.valid[0]).toMatchObject({ pay: 'tab', total: 600, id: m.orders[0].saleId })
     const mine = await a.shopMe(S, me)
-    expect(mine.name).toBe('max Müller'); expect(mine).not.toHaveProperty('balance'); expect(mine.orders[0]).toMatchObject({ status: 'new', lines: [{ name: 'Pizza', qty: 2 }] }); expect(JSON.stringify(mine)).not.toContain('cost')
+    expect(mine.name).toBe('max Müller'); expect(mine.balance).toBe(600); expect(mine.orders[0]).toMatchObject({ status: 'new', lines: [{ name: 'Pizza', qty: 2 }] }); expect(JSON.stringify(mine)).not.toContain('cost')
     // Absagen storniert die Schulden, aber nur solange niemand angefangen hat
     const { id: _, ...data } = m.orders[0]
     await a.push(C, [mk('order', { ...data, status: 'making' }, o1)])
@@ -257,6 +258,20 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     // Doppelte Konten zählen zusammen
     const twin = id(); await a.push(C, [mk('person', { name: 'EVA klein' }, twin), mk('debt', { personId: twin, amount: 500, ts: 1 })])
     expect((await model()).balance.get(m.people.find(p => p.name === 'Eva Klein')!.id) ?? (await model()).balance.get(twin)).toBe(bon.total + 700)
+    // Verlauf: gleicher Inhalt wie in der Kasse, nur eigene Einträge, nichts Internes
+    const at = { making: 5, ready: 6 }, evaOrder = (await model()).orders.find(o => o.name === 'Eva Klein')!, { id: _eo, ...ed } = evaOrder, eo = _eo as ReturnType<typeof id>
+    await a.push(C, [mk('order', { ...ed, status: 'ready', at, seller: 'Ahmed' }, eo), mk('debt', { personId: eva, amount: -200, ts: Date.now() + 5, note: 'geheime Notiz', seller: 'Ahmed' }), mk('sale', { ts: Date.now() + 9, lines: [{ itemId: geheim, name: 'Wasser', qty: 1, price: 100, cost: 20 }], total: 100, pay: 'tab', personId: twin, seller: 'Lukas' })])
+    m = await model()
+    const pid = m.people.find(x => x.name.toLowerCase() === 'eva klein')!.id, h = await a.shopHistory(S, eva), own1 = historyOf(m, pid), meNow = await a.shopMe(S, eva)
+    expect(h.map(e => [e.id, e.type, e.amount, e.status])).toEqual(own1.map(e => [e.id, e.type, e.amount, e.status])); expect(h.map(e => e.type)).toEqual(['sale', 'debt', 'order', 'debt'])
+    expect(JSON.stringify(h)).not.toMatch(/cost|geheime|Ahmed|Lukas|Müller/)
+    expect(meNow.balance).toBe(m.balance.get(pid)); expect([...after(h, meNow.balance).values()].at(-1)).toBe(500); expect(summary(h)).toMatchObject({ count: 2, paid: 200 })
+    expect(notices(h, String).map(n => n.title)).toEqual(expect.arrayContaining(['200 eingezahlt', `Bestellung ${evaOrder.no} ist fertig`]))
+    const maxLog = await a.shopHistory(S, me); expect(maxLog.filter(e => e.status === 'cancel').every(e => e.amount === 0)).toBe(true); expect(maxLog.reduce((x, e) => x + e.amount, 0)).toBe((await a.shopMe(S, me)).balance)
+    await expect(a.shopHistory(S, id())).rejects.toThrow('no_person'); await expect(a.shopHistory(s1, eva)).rejects.toThrow('no_person')
+    // Verkäufer: wer wem wie viel aufgeschrieben hat
+    const by = sellers(m, 0, Date.now() + 99999), ah = by.find(x => x.name === 'Ahmed')!, lu = by.find(x => x.name === 'Lukas')!
+    expect(ah.owed).toEqual([[m.people.find(x => x.id === pid)!.name, evaOrder.total]]); expect(ah).toMatchObject({ tab: evaOrder.total, paid: 200, count: 1 }); expect(lu.items).toEqual([['Wasser', 1]])
     // Über 10 € auf einmal ist erlaubt
     await a.shopOrder(S, eva, id(), [{ id: geheim, qty: 25 }], '', 2500); expect((await a.shopMe(S, eva)).orders[0].total).toBe(2500)
     await set({ orders: false }); await expect(a.shopOrder(S, eva, id(), [{ id: geheim, qty: 1 }], '', 100)).rejects.toThrow('shop_closed')

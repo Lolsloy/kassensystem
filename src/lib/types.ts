@@ -8,7 +8,7 @@ export interface Line { itemId: string; name: string; qty: number; price: number
 export type Pay = 'cash' | 'card' | 'tab'
 export interface Sale { ts: number; lines: Line[]; total: number; pay: Pay; personId?: string; seller?: string; void?: boolean }
 export interface Person { name: string; note?: string; web?: number /* hat sich selbst angemeldet */; also?: string[] /* nur berechnet: doppelt angelegte Konten mit demselben Namen */ }
-export interface Debt { personId: string; amount: number; ts: number; note?: string }
+export interface Debt { personId: string; amount: number; ts: number; note?: string; seller?: string /* wer es eingetragen hat */ }
 export interface Expense { amount: number; note: string; ts: number }
 /** Geplante Aktion: gilt an jedem Tag von from bis until, zwischen start und end (fehlen sie, den ganzen Tag). */
 export interface Offer { name: string; scope: 'all' | 'cat' | 'item'; ids: string[]; kind: 'percent' | 'price'; value: number; from: string; until: string; start?: string; end?: string; off?: boolean }
@@ -16,7 +16,7 @@ export interface Offer { name: string; scope: 'all' | 'cat' | 'item'; ids: strin
 export interface Want { name: string; qty?: string; price?: number; ts: number; done?: number /* wann gekauft */ }
 /** Bestellung eines Kunden. Der Verkauf „auf Konto“ dazu ist schon gebucht (saleId), beim Ablehnen wird er storniert. */
 export type OrderStatus = 'new' | 'making' | 'ready' | 'done' | 'no' /* abgelehnt */ | 'cancel' /* vom Kunden abgesagt */
-export interface Order { ts: number; no: number; personId: string; name: string; saleId: string; lines: Line[]; total: number; note?: string; status: OrderStatus; paid?: boolean }
+export interface Order { ts: number; no: number; personId: string; name: string; saleId: string; lines: Line[]; total: number; note?: string; status: OrderStatus; paid?: boolean; at?: Partial<Record<OrderStatus, number>> /* wann umgestellt */; seller?: string /* wer sie angenommen hat */ }
 export interface Kinds { settings: Settings; category: Category; item: Item; move: Move; sale: Sale; person: Person; debt: Debt; expense: Expense; offer: Offer; want: Want; order: Order }
 export type Kind = keyof Kinds
 export interface Row { id: string; kind: Kind; data: any; deleted: boolean }

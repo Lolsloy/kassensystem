@@ -1,5 +1,14 @@
 [
   {
+    "v": 7,
+    "date": "2026-12-23",
+    "items": [
+      { "icon": "money-with-wings", "title": "Kunden sehen ihr Konto", "text": "Auf der Bestellseite gibt es „Mein Konto“ mit Schulden oder Guthaben, Lieblingsartikeln und dem ganzen Verlauf. Die Glocke zeigt, was es Neues gibt." },
+      { "icon": "shopping-bags", "title": "Verlauf pro Person", "text": "Tippe bei „Bestellt“ oder „Konten“ auf einen Namen. Du siehst alles, was bestellt und bezahlt wurde, mit Kontostand danach." },
+      { "icon": "star", "title": "Mehr über Verkäufer", "text": "Tippe in der Statistik oder als Admin auf einen Verkäufer: seine Artikel, seine Verkäufe und wem er wie viel aufgeschrieben hat." }
+    ]
+  },
+  {
     "v": 6,
     "date": "2026-12-23",
     "items": [

@@ -1,11 +1,11 @@
 import { motion } from 'motion/react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
-import { date, money, num } from '../lib/format'
+import { date, money, num, time } from '../lib/format'
 import type { Model } from '../lib/model'
 import { addDays, dayStart, habits, heat, hours, paidIn, perDay, perHour, sellers, topItems, totals, why } from '../lib/stats'
 import { Columns, HourLine } from './Chart'
-import { Count, Pic, Seg } from './base'
+import { Count, Modal, Pic, Seg } from './base'
 
 export const WD = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag']
 export const PAY = { cash: 'Bar', card: 'Karte', tab: 'Auf Konto' }
@@ -86,9 +86,16 @@ export function Heatmap({ m }: { m: Model }) {
   </section>
 }
 export function Sellers({ m, r }: P) {
-  const list = sellers(m, r.from, r.to), max = Math.max(1, ...list.map(x => x.revenue))
+  const list = sellers(m, r.from, r.to), max = Math.max(1, ...list.map(x => x.revenue)), [open, setOpen] = useState<string | null>(null), x = list.find(s => s.name === open)
+  const who = new Map(m.people.map(p => [p.id, p.name])), sum = (o: [string, number][]) => o.reduce((a, b) => a + b[1], 0)
   return <section className="card"><h2>Wer hat verkauft?</h2>
-    {list.length ? <ol className="top">{list.map((x, i) => <li key={x.name}><div className="grow"><div className="top-text"><b>{x.name || 'Ohne Namen'}</b><span>{money(x.revenue)}</span></div><Bar v={x.revenue} max={max} i={i} title={`${x.count} Verkäufe`} /><small>{num(x.count)} {x.count === 1 ? 'Verkauf' : 'Verkäufe'}: {x.items.slice(0, 5).map(([n, q]) => `${num(q)}× ${n}`).join(', ')}{x.items.length > 5 ? ` und ${x.items.length - 5} weitere` : ''}</small></div></li>)}</ol> : <p className="muted">Keine Verkäufe {r.word}.</p>}
+    {list.length ? <><ol className="top">{list.map((x, i) => <li key={x.name}><button className="plain grow seller" onClick={() => setOpen(x.name)}><span className="top-text"><b>{x.name || 'Ohne Namen'}</b><span>{money(x.revenue)}</span></span><Bar v={x.revenue} max={max} i={i} title={`${x.count} Verkäufe`} /><small>{num(x.count)} {x.count === 1 ? 'Verkauf' : 'Verkäufe'}{x.owed.length > 0 && `, ${money(sum(x.owed))} aufgeschrieben`}</small></button></li>)}</ol><p className="muted small">Tippe auf einen Namen für alle Einzelheiten.</p></> : <p className="muted">Keine Verkäufe {r.word}.</p>}
+    <Modal open={!!x} onClose={() => setOpen(null)} title={x ? x.name || 'Ohne Namen' : ''} wide>{x && <div className="sellerview">
+      <dl className="facts"><div><dt>Umsatz</dt><dd>{money(x.revenue)}</dd></div><div><dt>Bar</dt><dd>{money(x.cash)}</dd></div><div><dt>Karte</dt><dd>{money(x.card)}</dd></div><div><dt>Aufgeschrieben</dt><dd>{money(sum(x.owed))}</dd></div></dl>
+      <section><h3>Wem aufgeschrieben</h3>{x.owed.length ? <ul className="rows">{x.owed.map(([n, v]) => <li key={n}><Pic name={n} size={34} color="var(--berry)" /><b className="grow">{n}</b><strong className="owe">{money(v)}</strong></li>)}</ul> : <p className="muted">Niemandem {r.word}.</p>}{x.paid > 0 && <p className="muted">Dazu {money(x.paid)} Einzahlungen auf Konten angenommen.</p>}</section>
+      <section><h3>Diese Artikel</h3>{x.items.length ? <ul className="rows">{x.items.map(([n, q]) => <li key={n}><Pic look={[...m.itemById.values()].find(i => i.name === n)} name={n} size={34} /><b className="grow">{n}</b><strong>{num(q)}×</strong></li>)}</ul> : <p className="muted">Keine.</p>}</section>
+      <section><h3>Die letzten Verkäufe</h3>{x.sales.length ? <ul className="rows log">{x.sales.slice(0, 40).map(s => <li key={s.id}><div className="grow"><b>{s.lines.map(l => `${num(l.qty)}× ${l.name}`).join(', ')}</b><small>{date(s.ts)}, {time(s.ts)}, {s.pay === 'cash' ? 'bar' : s.pay === 'card' ? 'Karte' : `aufgeschrieben bei ${who.get(s.personId ?? '') ?? 'gelöschter Person'}`}</small></div><strong>{money(s.total)}</strong></li>)}</ul> : <p className="muted">Keine.</p>}</section>
+    </div>}</Modal>
   </section>
 }
 
