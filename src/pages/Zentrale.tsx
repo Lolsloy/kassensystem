@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { cleanCode } from '../lib/code'
 import { setCart } from '../lib/cart'
 import { money, num, setCurrency, time } from '../lib/format'
-import { addStall, align, closeHq, createHq, createStall, merge, openHq, refresh, removeStall, renewHqCode, renewStallCode, useHq, type Stall } from '../lib/hq'
+import { addStall, align, closeHq, createStall, merge, openHq, refresh, removeStall, renewHqCode, renewStallCode, useHq, type Stall } from '../lib/hq'
 import { topItems, totals, shopping } from '../lib/stats'
 import { joinStand, useKasse } from '../lib/store'
 import { Empty, Field, Modal, Pic, Seg, toast } from '../ui/base'
@@ -22,25 +22,23 @@ export function Zentrale() {
   useEffect(() => { refresh(); const now = () => { if (!document.hidden) refresh() }, t = setInterval(now, 5000); document.addEventListener('visibilitychange', now); addEventListener('online', now); return () => { clearInterval(t); document.removeEventListener('visibilitychange', now); removeEventListener('online', now) } }, [hq.code])
   return (
     <div className="hq">
-      <header className="hq-top"><a href="#kasse" className="btn"><ArrowLeft size={18} />{meta ? 'Zur Kasse' : 'Zurück'}</a><b>Zentrale</b>{hq.loaded && <span className={'live' + (hq.error ? ' off' : '')} role="status">{hq.error ? `Nicht aktuell, zuletzt ${time(hq.at)}` : 'Live'}</span>}</header>
-      <div className="page">{!hq.code ? <Door /> : !hq.loaded ? <div className="empty">{hq.error ? <><h3>Das klappt gerade nicht</h3><p>{hq.error}</p><div className="actions"><button className="btn main" onClick={() => refresh()}>Noch mal versuchen</button><button className="btn" onClick={closeHq}>Anderen Chef-Code eingeben</button></div></> : <p>Lade deine Stände …</p>}</div> : <Board stalls={hq.stalls} code={hq.code} error={hq.error} />}</div>
+      <header className="hq-top"><a href="#kasse" className="btn"><ArrowLeft size={18} />{meta ? 'Zur Kasse' : 'Zurück'}</a><b>{hq.code && hq.name ? `Admin: ${hq.name}` : 'Admin'}</b>{hq.loaded && <span className={'live' + (hq.error ? ' off' : '')} role="status">{hq.error ? `Nicht aktuell, zuletzt ${time(hq.at)}` : 'Live'}</span>}</header>
+      <div className="page">{!hq.code ? <Door /> : !hq.loaded ? <div className="empty">{hq.error ? <><h3>Das klappt gerade nicht</h3><p>{hq.error}</p><div className="actions"><button className="btn main" onClick={() => refresh()}>Noch mal versuchen</button><button className="btn" onClick={closeHq}>Neu anmelden</button></div></> : <p>Lade deine Stände …</p>}</div> : <Board stalls={hq.stalls} code={hq.code} error={hq.error} />}</div>
     </div>
   )
 }
 
 function Door() {
-  const { meta, model } = useKasse()
-  const [code, setCode] = useState(''), [busy, setBusy] = useState(false)
-  const run = (p: () => Promise<void>) => { setBusy(true); p().catch(bad).finally(() => setBusy(false)) }
+  const hq = useHq()
+  const [name, setName] = useState(hq.name), [code, setCode] = useState(''), [err, setErr] = useState(''), [busy, setBusy] = useState(false)
   return <div className="page narrow">
-    <h1>Alle Stände auf einen Blick</h1>
-    <section className="card"><h2>Neue Zentrale</h2>
-      <p>Hier siehst du Umsatz, Plus, Vorräte und Verkäufe von jedem deiner Stände. Du bekommst einen Chef-Code, den nur du kennst.</p>
-      {meta?.registered && <p>Dein Stand <b>{model.settings.name}</b> kommt gleich mit hinein.</p>}
-      <button className="btn main" disabled={busy} onClick={() => run(createHq)}>{busy ? 'Moment …' : 'Zentrale eröffnen'}</button></section>
-    <form className="card" onSubmit={e => { e.preventDefault(); run(() => openHq(code)) }}><h2>Ich habe schon einen Chef-Code</h2>
-      <input className="code" value={code} onChange={e => setCode(cleanCode(e.target.value))} placeholder="XXXXX-XXXXX-XXXXX" aria-label="Chef-Code" autoComplete="off" autoCapitalize="characters" />
-      <button className="btn" disabled={busy || code.length < 17}>Öffnen</button></form>
+    <form className="card" onSubmit={e => { e.preventDefault(); setErr(''); setBusy(true); openHq(name.trim(), code).catch(x => setErr((x as Error).message)).finally(() => setBusy(false)) }}>
+      <h1>Admin-Anmeldung</h1>
+      <Field label="Dein Name"><input required value={name} onChange={e => setName(e.target.value)} maxLength={30} autoComplete="username" /></Field>
+      <Field label="Admin-Key" error={err}><input className="code" type="password" value={code} onChange={e => setCode(cleanCode(e.target.value))} placeholder="XXXXX-XXXXX-XXXXX" autoComplete="current-password" /></Field>
+      <button className="btn main" disabled={busy || !name.trim() || code.length !== 17}>{busy ? 'Moment …' : 'Anmelden'}</button>
+      <p className="muted small">Du verkaufst an einem Stand? Dann brauchst du den Stand-Code, nicht den Admin-Key.</p>
+    </form>
   </div>
 }
 
@@ -59,9 +57,9 @@ function Board({ stalls, code, error }: { stalls: Stall[]; code: string; error: 
   const sel = one ? pick : curs.length > 1 ? 'all:' + cur : 'all'
   const managed = stalls.find(s => s.id === manage)
   return <>
-    <div className="bar"><h1>{one ? one.name : 'Alle Stände'}</h1>{stalls.length > 0 && rangeBar}<button className="btn" onClick={() => setBoss(true)}><KeyRound size={18} />Chef-Code</button><button className="btn main" onClick={() => setAdd(true)}><Plus size={18} />Stand</button></div>
+    <div className="bar"><h1>{one ? one.name : 'Alle Stände'}</h1>{stalls.length > 0 && rangeBar}<button className="btn" onClick={() => setBoss(true)}><KeyRound size={18} />Admin-Key</button><button className="btn main" onClick={() => setAdd(true)}><Plus size={18} />Stand</button></div>
     {error && <p className="err" role="alert">{error} Du siehst den letzten geladenen Stand.</p>}
-    {!stalls.length ? <Empty icon="convenience-store" title="Noch kein Stand in der Zentrale"><p>Lege einen neuen an oder hole einen vorhandenen mit seinem Stand-Code dazu.</p><button className="btn main" onClick={() => setAdd(true)}><Plus size={18} />Stand hinzufügen</button></Empty> : <>
+    {!stalls.length ? <Empty icon="convenience-store" title="Noch kein Stand in der Zentrale"><p>Sobald jemand einen Stand eröffnet, erscheint er hier von selbst.</p><button className="btn main" onClick={() => setAdd(true)}><Plus size={18} />Stand hinzufügen</button></Empty> : <>
       <div className="chips scroll">{chips.map(([k, l]) => <button key={k} aria-pressed={k === sel} onClick={() => setPick(k)}>{l}</button>)}</div>
       <div className="stats">
         <Hero m={m} r={r} />
@@ -79,7 +77,7 @@ function Board({ stalls, code, error }: { stalls: Stall[]; code: string; error: 
       </div></>}
     <Modal open={add} onClose={() => setAdd(false)} title="Stand hinzufügen"><AddStall stalls={stalls} onDone={() => setAdd(false)} /></Modal>
     <Modal open={!!managed} onClose={() => setManage(null)} title={managed?.name ?? ''}>{managed && <Manage s={managed} onDone={() => setManage(null)} />}</Modal>
-    <Modal open={boss} onClose={() => setBoss(false)} title="Dein Chef-Code"><Boss code={code} onDone={() => setBoss(false)} /></Modal>
+    <Modal open={boss} onClose={() => setBoss(false)} title="Dein Admin-Key"><Boss code={code} onDone={() => setBoss(false)} /></Modal>
   </>
 }
 
@@ -148,7 +146,7 @@ function Manage({ s, onDone }: { s: Stall; onDone: () => void }) {
     <div className="codebox"><strong>{s.code}</strong><button className="btn" onClick={() => copy(s.code, 'Code')}><Copy size={18} />Kopieren</button></div>
     <button className="btn main" disabled={busy} onClick={open}><Store size={18} />Auf diesem Gerät öffnen</button>
     {ask === 'code' ? <div className="balance"><p>Alle Geräte dieses Standes brauchen dann den neuen Code.</p><div className="actions"><button className="btn" onClick={() => setAsk(null)}>Abbrechen</button><button className="btn main" disabled={busy} onClick={() => run(renewStallCode(s.id), 'Neuer Code ist aktiv')}>Neuen Code machen</button></div></div>
-      : ask === 'out' ? <div className="balance"><p>Der Stand läuft normal weiter, du siehst ihn hier nur nicht mehr. Schreib dir vorher den Code auf, sonst kommst du nicht zurück.</p><div className="actions"><button className="btn" onClick={() => setAsk(null)}>Abbrechen</button><button className="btn danger" disabled={busy} onClick={() => run(removeStall(s.id), 'Aus der Zentrale entfernt', onDone)}>Entfernen</button></div></div>
+      : ask === 'out' ? <div className="balance"><p>Der Stand läuft normal weiter, du siehst ihn hier nur nicht mehr. Schreib dir vorher den Code auf, damit du ihn wieder dazuholen kannst.</p><div className="actions"><button className="btn" onClick={() => setAsk(null)}>Abbrechen</button><button className="btn danger" disabled={busy} onClick={() => run(removeStall(s.id), 'Aus der Zentrale entfernt', onDone)}>Entfernen</button></div></div>
       : <div className="actions"><button className="btn quiet" onClick={() => setAsk('code')}><KeyRound size={18} />Neuer Code</button><button className="btn danger" onClick={() => setAsk('out')}><Unlink size={18} />Aus Zentrale entfernen</button></div>}
   </>
 }
@@ -156,9 +154,9 @@ function Manage({ s, onDone }: { s: Stall; onDone: () => void }) {
 function Boss({ code, onDone }: { code: string; onDone: () => void }) {
   const [show, setShow] = useState(false), [ask, setAsk] = useState(false)
   return <>
-    <p>Damit öffnest du die Zentrale auf jedem Gerät. <b>Schreib ihn dir auf und gib ihn niemandem:</b> Er zeigt alle Stände samt ihren Codes, und niemand kann ihn dir wiederbeschaffen.</p>
-    <div className="codebox"><strong className="boss">{show ? code : '•••••-•••••-•••••'}</strong><div className="inline"><button className="round" aria-label={show ? 'Verbergen' : 'Anzeigen'} onClick={() => setShow(!show)}>{show ? <EyeOff size={20} /> : <Eye size={20} />}</button><button className="btn" onClick={() => copy(code, 'Chef-Code')}><Copy size={18} />Kopieren</button></div></div>
-    {ask ? <div className="balance"><p>Auf diesem Gerät kommst du dann nur mit dem Chef-Code wieder hinein.</p><div className="actions"><button className="btn" onClick={() => setAsk(false)}>Abbrechen</button><button className="btn danger" onClick={() => { closeHq(); onDone() }}>Abmelden</button></div></div>
-      : <div className="actions"><button className="btn quiet" onClick={() => renewHqCode().then(() => { setShow(true); toast('Neuer Chef-Code, bitte aufschreiben') }, bad)}><KeyRound size={18} />Neuer Chef-Code</button><button className="btn quiet" onClick={() => setAsk(true)}><LogOut size={18} />Abmelden</button></div>}
+    <p>Damit öffnest du die Zentrale auf jedem Gerät. <b>Schreib ihn dir auf und gib ihn niemandem:</b> Er zeigt alle Stände samt ihren Codes. Vergessen? In Supabase steht er in der Tabelle kasse_hq.</p>
+    <div className="codebox"><strong className="boss">{show ? code : '•••••-•••••-•••••'}</strong><div className="inline"><button className="round" aria-label={show ? 'Verbergen' : 'Anzeigen'} onClick={() => setShow(!show)}>{show ? <EyeOff size={20} /> : <Eye size={20} />}</button><button className="btn" onClick={() => copy(code, 'Admin-Key')}><Copy size={18} />Kopieren</button></div></div>
+    {ask ? <div className="balance"><p>Auf diesem Gerät kommst du dann nur mit dem Admin-Key wieder hinein.</p><div className="actions"><button className="btn" onClick={() => setAsk(false)}>Abbrechen</button><button className="btn danger" onClick={() => { closeHq(); onDone() }}>Abmelden</button></div></div>
+      : <div className="actions"><button className="btn quiet" onClick={() => renewHqCode().then(() => { setShow(true); toast('Neuer Admin-Key, bitte aufschreiben') }, bad)}><KeyRound size={18} />Neuer Admin-Key</button><button className="btn quiet" onClick={() => setAsk(true)}><LogOut size={18} />Abmelden</button></div>}
   </>
 }

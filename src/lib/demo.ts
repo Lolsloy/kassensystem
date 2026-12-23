@@ -8,7 +8,7 @@ export function demo(mk: Mk): Row[] {
   const cats = ([['Softdrinks', 'cup-with-straw', '#2f8fd8'], ['Essen', 'hamburger', '#e2572b'], ['Süßspeisen', 'waffle', '#d6478f'], ['Heißes', 'hot-beverage', '#8a5a3c']] as const)
     .map(([name, icon, color], sort) => mk('category', { name, icon, color, sort }))
   const items = ([
-    ['Cola', 0, 'cup-with-straw', 250, 70, 9, 1.4], ['Eistee', 0, 'beverage-box', 250, 80, 6, 4], ['Wasser', 0, 'potable-water', 150, 30, 7, 6], ['Limo', 0, 'tropical-drink', 280, 90, 4, 2.2],
+    ['Cola', 0, 'cup-with-straw', 250, 70, 9, 1.4], ['Eistee', 0, 'beverage-box', 250, 80, 6, 4], ['Wasser', 0, 'potable-water', 150, 30, 7, 6], ['Limo', 0, 'limonade', 280, 90, 4, 2.2],
     ['Hotdog', 1, 'hot-dog', 400, 140, 8, 0.6], ['Pommes', 1, 'french-fries', 350, 90, 10, 3.4], ['Burger', 1, 'hamburger', 650, 260, 5, 2.4], ['Brezel', 1, 'pretzel', 220, 70, 6, 5],
     ['Waffel', 2, 'waffle', 350, 80, 9, 1.8], ['Muffin', 2, 'cupcake', 200, 65, 5, 4], ['Crêpe', 2, 'pancakes', 380, 90, 6, 7], ['Donut', 2, 'doughnut', 220, 75, 5, 0],
     ['Kaffee', 3, 'hot-beverage', 230, 40, 8, 5], ['Tee', 3, 'teacup-without-handle', 200, 25, 4, 9],

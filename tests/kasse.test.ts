@@ -97,6 +97,15 @@ describe('Berechnung', () => {
   })
 })
 
+it('Motiv ausschneiden: Hintergrund mit Verlauf weg, Motiv und Loch-Farbe bleiben', async () => {
+  const { mask } = await import('../src/lib/sticker')
+  const w = 60, px = new Uint8ClampedArray(w * w * 4)
+  for (let i = 0; i < w * w; i++) { const x = i % w, y = (i / w) | 0, d = Math.hypot(x - 30, y - 30); px.set(d < 8 ? [240, 240, 240, 255] : d < 18 ? [200, 60, 40, 255] : [235 - y / 3, 236 - y / 3, 240 - y / 3, 255], i * 4) }
+  const m = mask(px, w, w, 45)
+  expect([m[0], m[59 * 60 + 59], m[30 * 60 + 30], m[30 * 60 + 15]]).toEqual([0, 0, 1, 1])
+  expect(m.reduce((a, b) => a + b, 0)).toBeGreaterThan(950)
+})
+
 describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
   let c: any, a: Cloud
   beforeAll(async () => { c = await startCloud(); a = makeCloud(c.url, 'x')! })
@@ -137,7 +146,9 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
   })
   it('Zentrale sieht nur ihre Stände und verwaltet die Codes', async () => {
     const H = 'HHHHH-HHHHH-HHHHH', X = 'XXXXX-XXXXX-XXXXX'
-    await a.hqCreate(H); await a.hqCreate(X)
+    await expect(c.db.query("select public.kasse_hq_create('AAAAA-AAAAA-AAAAA')")).rejects.toThrow('permission denied')
+    const own = async (q: string) => { await c.db.exec('reset role'); try { return await c.db.query(q) } finally { await c.db.exec('set role anon') } }
+    await own(`select public.kasse_hq_create('${H}')`); await own(`select public.kasse_hq_create('${X}')`)
     expect(await a.hqList(H)).toEqual([])
     expect(await a.hqAdd(H, 'DDDDD-DDDDD')).toBe(s1)
     await a.hqAdd(H, 'BBBBB-BBBBB'); await a.hqAdd(H, 'BBBBB-BBBBB')
@@ -148,7 +159,6 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     await expect(a.hqPull(X, s1, 0)).rejects.toThrow('not_yours')
     await expect(a.hqNewCode(X, s1, 'FFFFF-FFFFF')).rejects.toThrow('not_yours')
     await expect(a.hqList('DDDDD-DDDDD')).rejects.toThrow('bad_hq')
-    await expect(a.hqCreate('DDDDD-DDDDD')).rejects.toThrow('code_too_short')
     // Helfer können den Code nicht mehr ändern, die Zentrale schon
     await expect(a.changeCode('DDDDD-DDDDD', 'FFFFF-FFFFF')).rejects.toThrow('has_hq')
     await a.hqNewCode(H, s1, 'FFFFF-FFFFF')
@@ -159,6 +169,15 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     expect(await a.hqList(H)).toHaveLength(2)
     await a.hqRemove(H, s2)
     expect(await a.hqList(H)).toHaveLength(1)
+    // Neue Stände kommen von selbst in die Zentrale, alte beim nächsten Abgleich
+    const s3 = id(), s4 = id()
+    await a.create(s3, 'KKKKK-KKKKK')
+    expect((await a.hqList(H)).map(s => s.stand)).toContain(s3)
+    await own(`insert into public.kasse_stands (id, code_hash) values ('${s4}', public.kasse_hash('LLLLL-LLLLL'))`)
+    await a.pull('LLLLL-LLLLL', 0)
+    expect((await a.hqList(H)).find(s => s.stand === s4)?.code).toBe('LLLLL-LLLLL')
+    await a.hqRemove(H, s3); await a.pull('KKKKK-KKKKK', 0)
+    expect((await a.hqList(H)).map(s => s.stand)).not.toContain(s3)
     await a.hqChangeCode(H, 'JJJJJ-JJJJJ-JJJJJ')
     await expect(a.hqList(H)).rejects.toThrow('bad_hq')
     await expect(c.db.query('select * from public.kasse_hq_stands')).rejects.toThrow('permission denied')

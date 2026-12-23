@@ -1,5 +1,5 @@
 /** Verkleinert ein Foto auf ein quadratisches Bild, damit es schnell lädt und wenig Platz braucht. */
-export async function shrink(file: File, size = 360): Promise<string> {
+export async function shrink(file: File, size = 360, whole = false): Promise<string> {
   let bmp: ImageBitmap | HTMLImageElement
   const url = URL.createObjectURL(file)
   try {
@@ -12,7 +12,7 @@ export async function shrink(file: File, size = 360): Promise<string> {
     c.width = c.height = size
     const g = c.getContext('2d')!
     // Logos mit durchsichtigem Rand ganz zeigen, Fotos randlos füllen
-    const clear = /png|svg|webp/.test(file.type)
+    const clear = whole ? /png|svg|webp/.test(file.type) && hasAlpha(img) : /png|svg|webp/.test(file.type)
     const k = clear ? Math.min(size / w, size / h) : Math.max(size / w, size / h)
     g.drawImage(bmp, (size - w * k) / 2, (size - h * k) / 2, w * k, h * k)
     const webp = c.toDataURL('image/webp', 0.82)
@@ -20,4 +20,11 @@ export async function shrink(file: File, size = 360): Promise<string> {
   } catch {
     throw new Error('Dieses Bild kann ich nicht öffnen. Nimm bitte ein JPG oder PNG.')
   } finally { URL.revokeObjectURL(url) }
+}
+/** Hat das Bild durchsichtige Ecken? */
+function hasAlpha(img: HTMLImageElement) {
+  const c = document.createElement('canvas'); c.width = c.height = 16
+  const g = c.getContext('2d')!; g.drawImage(img, 0, 0, 16, 16)
+  const d = g.getImageData(0, 0, 16, 16).data
+  return [0, 15, 240, 255].some(i => d[i * 4 + 3] < 40)
 }

@@ -388,3 +388,8 @@ th:first-child, td:first-child { text-align: left; }
 @media (prefers-reduced-motion: reduce) { .live::before { animation: none; } }
 .banner.off { background: #5b4a12; color: #fff; }
 .picklist button:disabled { opacity: 1; } .opendays { display: grid; gap: 12px; }
+
+.to-icon { flex: 1 1 100%; display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; text-align: left; } .to-icon > b { display: flex; gap: 7px; align-items: center; } .to-icon input[type='range'] { width: 100%; accent-color: var(--good); padding: 0; }
+.start-admin { width: 100%; }
+.icon-grid .del { position: relative; } .icon-grid .del svg { position: absolute; top: 2px; right: 2px; padding: 2px; border-radius: 50%; background: #c62f4b; color: #fff; }
+.look, .drop, .to-icon { min-width: 0; } .to-icon .seg { min-width: 0; } .to-icon .seg button { padding-inline: 8px; min-width: 0; }

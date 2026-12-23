@@ -44,6 +44,7 @@ begin
   if not exists (select 1 from public.kasse_stands where id = p_id and code_hash = public.kasse_hash(p_code)) then
     raise exception 'bad_code';
   end if;
+  perform public.kasse_hq_attach(p_id, p_code);
 end $$;
 
 create or replace function public.kasse_pull(p_code text, p_since bigint default 0) returns jsonb
@@ -54,6 +55,7 @@ begin
   if v_stand is null then raise exception 'bad_code'; end if;
   -- Stände von früher: der Code wird beim nächsten Abgleich nachgetragen.
   update public.kasse_stands set code = p_code where id = v_stand and code is null;
+  if found then perform public.kasse_hq_attach(v_stand, p_code); end if;
   select coalesce(jsonb_agg(to_jsonb(r) order by r.rev), '[]'), count(*) into v_rows, v_n from (
     select id, kind, data, deleted, rev from public.kasse_rows
     where stand_id = v_stand and rev > p_since order by rev limit 400
@@ -78,9 +80,12 @@ begin
   update public.kasse_stands set rev = v_rev + v_n where id = v_stand;
 end $$;
 
--- Zentrale: ein Chef-Code für mehrere Stände.
+-- Zentrale: ein Admin-Key für alle Stände. Neue Stände kommen von selbst hinein.
+-- Eine Zentrale lässt sich nur hier im SQL-Editor anlegen, nicht über die Webseite:
+--   select public.kasse_hq_create('HIER-15-ZEICHEN-AUSDENKEN');
+-- Key vergessen? Table Editor → kasse_hq → Spalte code.
 -- Ein Stand gehört zu höchstens einer Zentrale; dann kann nur sie seinen Code ändern.
--- Der Stand-Code steht hier lesbar, damit der Chef ihn jederzeit nachschauen kann.
+-- Der Stand-Code steht hier lesbar, damit der Admin ihn jederzeit nachschauen kann.
 create table if not exists public.kasse_hq (
   id uuid primary key default gen_random_uuid(),
   code_hash text not null unique,
@@ -92,6 +97,7 @@ create table if not exists public.kasse_hq_stands (
   code text not null,
   added_at timestamptz not null default now()
 );
+alter table public.kasse_hq add column if not exists code text;
 create index if not exists kasse_hq_stands_hq on public.kasse_hq_stands (hq_id);
 alter table public.kasse_hq enable row level security;
 alter table public.kasse_hq_stands enable row level security;
@@ -110,7 +116,7 @@ create or replace function public.kasse_hq_create(p_code text) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
   if length(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g')) < 15 then raise exception 'code_too_short'; end if;
-  insert into public.kasse_hq (code_hash) values (public.kasse_hash(p_code));
+  insert into public.kasse_hq (code_hash, code) values (public.kasse_hash(p_code), p_code);
 end $$;
 
 create or replace function public.kasse_hq_list(p_code text) returns jsonb
@@ -166,7 +172,7 @@ language plpgsql security definer set search_path = '' as $$
 declare v uuid := public.kasse_hq_id(p_old);
 begin
   if length(regexp_replace(coalesce(p_new, ''), '[^A-Za-z0-9]', '', 'g')) < 15 then raise exception 'code_too_short'; end if;
-  update public.kasse_hq set code_hash = public.kasse_hash(p_new) where id = v;
+  update public.kasse_hq set code_hash = public.kasse_hash(p_new), code = p_new where id = v;
 end $$;
 
 create or replace function public.kasse_change_code(p_old text, p_new text) returns void
@@ -183,7 +189,7 @@ end $$;
 revoke execute on function public.kasse_hq_id(text), public.kasse_hq_create(text), public.kasse_hq_list(text), public.kasse_hq_add(text, text),
   public.kasse_hq_pull(text, uuid, bigint), public.kasse_hq_new_code(text, uuid, text), public.kasse_hq_remove(text, uuid),
   public.kasse_hq_change_code(text, text) from public, anon, authenticated;
-grant execute on function public.kasse_hq_create(text), public.kasse_hq_list(text), public.kasse_hq_add(text, text),
+grant execute on function public.kasse_hq_list(text), public.kasse_hq_add(text, text),
   public.kasse_hq_pull(text, uuid, bigint), public.kasse_hq_new_code(text, uuid, text), public.kasse_hq_remove(text, uuid),
   public.kasse_hq_change_code(text, text) to anon, authenticated;
 
@@ -198,3 +204,12 @@ create or replace view public.kasse_codes with (security_invoker = true) as
   from public.kasse_stands s left join public.kasse_rows r on r.stand_id = s.id and r.id = s.id
   order by s.created_at desc;
 revoke all on public.kasse_codes from public, anon, authenticated;
+
+-- Jeder Stand kommt automatisch in die (älteste) Zentrale.
+create or replace function public.kasse_hq_attach(p_stand uuid, p_code text) returns void
+language sql security definer set search_path = '' as $$
+  insert into public.kasse_hq_stands (stand_id, hq_id, code)
+  select p_stand, id, p_code from public.kasse_hq order by created_at limit 1
+  on conflict (stand_id) do nothing
+$$;
+revoke execute on function public.kasse_hq_attach(uuid, text) from public, anon, authenticated;

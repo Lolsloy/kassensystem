@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { cleanCode } from '../lib/code'
 import { centsToInput, parseMoney } from '../lib/format'
 import { changeCode, cloud, enterNewCode, exportBackup, leave, patch, setMeta, useKasse } from '../lib/store'
+import { useHq } from '../lib/hq'
 import { applyTheme, getTheme, type Theme } from '../lib/theme'
 import { setCart } from '../lib/cart'
 import { Field, Modal, Seg, toast } from '../ui/base'
@@ -10,7 +11,7 @@ import { OpenDays } from '../ui/OpenDays'
 import { startTour } from '../ui/Tour'
 
 export function Stand() {
-  const { model: m, meta, sync, pending } = useKasse()
+  const { model: m, meta, sync, pending } = useKasse(), hq = useHq()
   const s = m.settings, id = meta!.standId, set = (c: Partial<typeof s>) => patch('settings', id, c)
   const [name, setName] = useState(s.name), [goal, setGoal] = useState(s.goal ? centsToInput(s.goal) : ''), [limit, setLimit] = useState(centsToInput(s.limit)), [seller, setSeller] = useState(meta!.seller)
   const [theme, setTheme] = useState<Theme>(getTheme), [ask, setAsk] = useState<'leave' | 'code' | null>(null), [code, setCode] = useState('')
@@ -41,7 +42,7 @@ export function Stand() {
             : <button className="btn quiet" onClick={() => setAsk('code')}><KeyRound size={18} />Neuen Code machen</button>}
         </> : <p>Im Moment speichert die Kasse nur auf diesem Gerät. Sobald die Cloud eingerichtet ist, steht hier der Code für deine Helfer, und alles bisher Eingetragene wird hochgeladen.</p>}
       </section>}
-      {!meta!.demo && cloud && <section className="card"><h2>Mehrere Stände</h2><p>In der Zentrale siehst du alle deine Stände mit Umsatz, Vorräten und Codes auf einen Blick.</p><a className="btn main" href="#zentrale"><Building2 size={18} />Zentrale öffnen</a></section>}
+      {hq.code && <section className="card"><h2>Admin</h2><p>Alle Stände mit Umsatz, Vorräten und Codes. Diesen Knopf sieht nur, wer auf dem Gerät als Admin angemeldet ist.</p><a className="btn main" href="#zentrale"><Building2 size={18} />Zentrale öffnen</a></section>}
       <section className="card"><h2>Dieses Gerät</h2>
         <Field label="Dein Name" hint="Zeigt in der Statistik, wer was verkauft hat."><input value={seller} maxLength={30} onChange={e => setSeller(e.target.value)} onBlur={() => setMeta({ seller: seller.trim() })} /></Field>
         <div className="field"><span>Aussehen</span><Seg label="Aussehen" value={theme} onChange={t => { setTheme(t); applyTheme(t) }} options={[['auto', 'Wie das Gerät'], ['light', 'Hell'], ['dark', 'Dunkel']]} /></div>

@@ -13,7 +13,7 @@ const STEPS: Step[] = [
   { page: 'einkauf', at: '.shop, .page .empty', icon: 'shopping-bags', title: 'Die Einkaufsliste', text: 'Die Kasse lernt aus jedem Verkaufstag. Hier steht, was fertig ist, was bald fertig ist und was sich noch lohnt.' },
   { page: 'statistik', at: '.hero > div:first-child, .page .empty', icon: 'star', title: 'Dein Plus', text: 'Hier siehst du, was der Tag gebracht hat, was am besten läuft und wann am meisten los ist.' },
   { page: 'schulden', at: '.search.tall', icon: 'red-heart', title: 'Konten für Stammgäste', text: 'Wer vorher einzahlt, hat Guthaben. Wer später zahlt, hat Schulden. Namen eintippen, Person öffnen, Betrag eintragen.' },
-  { page: 'stand', at: 'nav a[href="#stand"]', icon: 'teddy-bear', title: 'Helfer dazuholen', text: 'Unter „Stand“ findest du den Code für andere Geräte, das Tagesziel und die Zentrale für mehrere Stände. Die Tour kannst du dort noch mal starten.' },
+  { page: 'stand', at: 'nav a[href="#stand"]', icon: 'teddy-bear', title: 'Helfer dazuholen', text: 'Unter „Stand“ findest du den Code für andere Geräte, das Tagesziel und die Tage, an denen du offen hast. Die Tour kannst du dort noch mal starten.' },
   { icon: 'party-popper', title: 'Das war’s, viel Erfolg!', text: 'Jetzt gehört der Stand dir.' },
 ]
 const KEY = 'kasse-tour'

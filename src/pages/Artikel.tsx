@@ -63,14 +63,14 @@ function ItemForm({ item, cat, onNewCat, onDone }: { item: With<Item> | null; ca
   const [name, setName] = useState(item?.name ?? ''), [categoryId, setCat] = useState(item?.categoryId ?? (cat || m.categories[0]?.id || ''))
   const [price, setPrice] = useState(item ? centsToInput(item.price) : ''), [cost, setCost] = useState(item?.cost ? centsToInput(item.cost) : '')
   const [track, setTrack] = useState(item?.track ?? true), [qty, setQty] = useState('')
-  const [look, setLook] = useState<Look>({ icon: item ? item.icon : 'label', image: item?.image }), [tried, setTried] = useState(false)
+  const [look, setLook] = useState<Look>({ icon: item ? item.icon : 'label', image: item?.image, cut: item?.cut }), [tried, setTried] = useState(false)
   const p = parseMoney(price), c = cost ? parseMoney(cost) : 0
   const dup = m.items.some(i => i.id !== item?.id && same(i.name, name))
   const bad = { name: !name.trim() ? 'Bitte einen Namen eingeben.' : dup ? 'Diesen Artikel gibt es schon.' : '', price: p === null || p < 0 ? 'Bitte einen Preis eingeben, z. B. 2,50.' : '', cost: c === null || c < 0 ? 'Das ist kein Betrag.' : '' }
   const save = (e: FormEvent) => {
     e.preventDefault(); setTried(true)
     if (bad.name || bad.price || bad.cost) return
-    const data = { name: name.trim(), categoryId, price: p!, cost: c!, track, icon: look.icon, image: look.image }
+    const data = { name: name.trim(), categoryId, price: p!, cost: c!, track, icon: look.icon, image: look.image, cut: look.cut }
     if (item) patch('item', item.id, data)
     else { const id = add('item', data); const n = parseInt(qty); if (track && n > 0) add('move', { itemId: id, qty: n, ts: Date.now(), reason: 'buy' }) }
     toast(item ? 'Gespeichert' : `${data.name} ist im Regal`); onDone()
@@ -109,12 +109,12 @@ export function StockForm({ item, suggest, onDone }: { item: With<Item>; suggest
 function CatForm({ cat, onDone }: { cat: With<Category> | null; onDone: () => void }) {
   const { model: m } = useKasse()
   const [name, setName] = useState(cat?.name ?? ''), [color, setColor] = useState(cat?.color ?? COLORS[m.categories.length % COLORS.length])
-  const [look, setLook] = useState<Look>({ icon: cat ? cat.icon : 'fork-and-knife', image: cat?.image }), [tried, setTried] = useState(false)
+  const [look, setLook] = useState<Look>({ icon: cat ? cat.icon : 'fork-and-knife', image: cat?.image, cut: cat?.cut }), [tried, setTried] = useState(false)
   const err = !name.trim() ? 'Bitte einen Namen eingeben.' : m.categories.some(c => c.id !== cat?.id && same(c.name, name)) ? 'Diese Kategorie gibt es schon.' : ''
   return <form onSubmit={e => {
     e.preventDefault(); e.stopPropagation(); setTried(true)
     if (err) return
-    const data = { name: name.trim(), color, icon: look.icon, image: look.image }
+    const data = { name: name.trim(), color, icon: look.icon, image: look.image, cut: look.cut }
     if (cat) patch('category', cat.id, data); else add('category', { ...data, sort: Math.max(-1, ...m.categories.map(c => c.sort)) + 1 })
     toast(cat ? 'Gespeichert' : `${data.name} hängt an der Markise`); onDone()
   }}>

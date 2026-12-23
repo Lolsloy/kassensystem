@@ -5,12 +5,13 @@ import { derive, type Model } from './model'
 import { cloud, explain, getSnapshot, setMeta } from './store'
 import type { Category, Item, Row } from './types'
 
-// Die Zentrale: ein Chef-Code, viele Stände. Sie liest nur mit und verwaltet die Stand-Codes.
+// Die Zentrale: ein Admin-Key, alle Stände. Sie liest nur mit und verwaltet die Stand-Codes.
 export interface Stall { id: string; code: string; name: string; model: Model }
-export interface Hq { code: string | null; stalls: Stall[]; loaded: boolean; error: string; at: number /* letzter geglückter Abgleich */ }
+export interface Hq { name: string; code: string | null; stalls: Stall[]; loaded: boolean; error: string; at: number /* letzter geglückter Abgleich */ }
 const KEY = 'kasse-zentrale'
 const data = new Map<string, { rows: Map<string, Row>; since: number; model: Model }>()
-let hq: Hq = { code: localStorage.getItem(KEY), stalls: [], loaded: false, error: '', at: 0 }
+const NAME = 'kasse-admin'
+let hq: Hq = { name: localStorage.getItem(NAME) ?? '', code: localStorage.getItem(KEY), stalls: [], loaded: false, error: '', at: 0 }
 const subs = new Set<() => void>()
 const emit = (c: Partial<Hq>) => { hq = { ...hq, ...c }; subs.forEach(f => f()) }
 export const useHq = () => useSyncExternalStore(f => { subs.add(f); return () => { subs.delete(f) } }, () => hq)
@@ -22,17 +23,11 @@ function setCode(code: string | null) {
   data.clear()
   emit({ code, stalls: [], loaded: false, error: '' })
 }
-export async function createHq() {
-  const code = newCode() + '-' + newCode().slice(0, 5)
-  await call(need().hqCreate(code))
-  const { meta } = getSnapshot()
-  if (meta?.registered) await call(need().hqAdd(code, meta.code))
-  setCode(code)
-  await refresh()
-}
-export async function openHq(input: string) {
+export async function openHq(name: string, input: string) {
   const code = cleanCode(input)
   await call(need().hqList(code))
+  localStorage.setItem(NAME, name)
+  emit({ name })
   setCode(code)
   await refresh()
 }

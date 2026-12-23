@@ -4,10 +4,13 @@ import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, 
 import { createPortal } from 'react-dom'
 import type { Look } from '../lib/types'
 
+// Icons, die es nicht mehr gibt: Artikel von früher bekommen ein passendes neues.
+const MOVED: Record<string, string> = { 'tumbler-glass': 'cup-with-straw', 'tropical-drink': 'limonade', 'beer-mug': 'cup-with-straw', 'clinking-beer-mugs': 'cup-with-straw', 'wine-glass': 'beverage-box', 'cocktail-glass': 'limonade', 'bottle-with-popping-cork': 'beverage-box', bacon: 'cut-of-meat', 'christmas-tree': 'star' }
+
 export function Pic({ look, name, size = 48, color }: { look?: Look; name: string; size?: number; color?: string }) {
   const style = { '--s': size + 'px', '--c': color ?? 'var(--good)' } as CSSProperties
-  if (look?.image) return <img className="pic photo" style={style} src={look.image} alt="" draggable={false} />
-  if (look?.icon) return <img className="pic" style={style} src={`icons/${look.icon}.svg`} alt="" draggable={false} />
+  if (look?.image) return <img className={look.cut ? 'pic' : 'pic photo'} style={style} src={look.image} alt="" draggable={false} />
+  if (look?.icon) return <img className="pic" style={style} src={`icons/${MOVED[look.icon] ?? look.icon}.svg`} alt="" draggable={false} />
   const words = name.trim().split(/\s+/)
   return <span className="pic word" style={style} aria-hidden>{(words.length > 1 ? words[0][0] + words[1][0] : name.trim().slice(0, 2)).toUpperCase()}</span>
 }

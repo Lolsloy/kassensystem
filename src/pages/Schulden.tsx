@@ -57,7 +57,7 @@ function PersonView({ id, onDone }: { id: string; onDone: () => void }) {
       {bal > 0 && <button className="btn main" onClick={() => book(-bal)}>Hat alles bezahlt</button>}</div>
     <form onSubmit={e => { e.preventDefault(); if (ok) book(mode === 'pay' ? -c : c) }}>
       <Seg label="Buchung" value={mode} onChange={setMode} options={[['pay', <><ArrowDownLeft size={16} /> Zahlt ein</>], ['owe', <><ArrowUpRight size={16} /> Abziehen</>]]} />
-      <div className="pair"><Field label="Betrag"><input inputMode="decimal" value={v} onChange={e => setV(e.target.value)} placeholder="0,00" /></Field><Field label="Notiz"><input value={note} onChange={e => setNote(e.target.value)} maxLength={60} placeholder={mode === 'owe' ? 'z. B. 2 Bier' : 'z. B. bar'} /></Field></div>
+      <div className="pair"><Field label="Betrag"><input inputMode="decimal" value={v} onChange={e => setV(e.target.value)} placeholder="0,00" /></Field><Field label="Notiz"><input value={note} onChange={e => setNote(e.target.value)} maxLength={60} placeholder={mode === 'owe' ? 'z. B. 2 Cola' : 'z. B. bar'} /></Field></div>
       {mode === 'pay' && <div className="chips">{[500, 1000, 2000, 5000].map(x => <button type="button" key={x} onClick={() => setV(String(x / 100))}>{money(x, true)}</button>)}</div>}
       {over && <p className="err" role="alert">Höchstens {money(limit)} Schulden pro Person. {bal > 0 ? 'Erst muss etwas zurückgezahlt werden.' : ''}</p>}
       {ok && <p className="muted">Danach: {(n => (n > 0 ? `${money(n)} Schulden` : n < 0 ? `${money(-n)} Guthaben` : 'ausgeglichen'))(bal + (mode === 'pay' ? -c : c))}</p>}

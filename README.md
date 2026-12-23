@@ -10,7 +10,7 @@ Kasse für einen Verkaufsstand: kassieren, Vorräte, Statistik und Schulden. Lä
 - **Statistik**: Plus, Umsatz, Renner, Verlauf, Ausgaben, Storno, Export für Excel
 - **Konten**: ein Konto pro Person, vorher eingezahlt ist Guthaben, unter null sind es Schulden
 - **Einkaufsliste**: was fertig ist, was bald fertig ist und was sich bis zum letzten Tag noch lohnt
-- **Zentrale**: alle Stände mit Vergleich, Vorräten, Statistik und Codes, geöffnet mit dem Chef-Code
+- **Zentrale**: alle Stände mit Vergleich, Vorräten, Statistik und Codes, nur mit Admin-Key. Angelegt wird er im SQL-Editor: `select public.kasse_hq_create('15 eigene Zeichen')`
 - **Tour**: führt beim ersten Öffnen durch alle Bereiche, Texte in `src/ui/Tour.tsx`
 - **Mehrere Geräte**: Helfer treten mit dem Stand-Code bei
 

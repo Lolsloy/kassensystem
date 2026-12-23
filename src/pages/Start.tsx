@@ -3,6 +3,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { cleanCode } from '../lib/code'
 import { demo } from '../lib/demo'
 import { cloud, createStand, importBackup, joinStand } from '../lib/store'
+import { ShieldCheck } from 'lucide-react'
 import { Awning } from '../ui/Awning'
 import { OpenDays, type Open } from '../ui/OpenDays'
 import { Field, Seg, toast } from '../ui/base'
@@ -35,9 +36,9 @@ export function Start() {
           {err && <p className="err" role="alert">{err}</p>}
           <button className="btn main" disabled={busy || (mode === 'join' && code.length !== 11)}>{busy ? 'Moment …' : mode === 'new' ? 'Stand eröffnen' : 'Beitreten'}</button>
         </form>
+        {cloud && <a className="btn start-admin" href="#zentrale"><ShieldCheck size={18} />Als Admin anmelden</a>}
         <div className="start-more">
           <button className="link" onClick={() => createStand('Beispiel-Stand', 'Demo', demo)}>Erst mit Beispieldaten ausprobieren</button>
-          {cloud && <a className="link" href="#zentrale">Zentrale für mehrere Stände</a>}
           <button className="link" onClick={() => file.current!.click()}>Sicherung laden</button>
           <input ref={file} type="file" accept=".json,application/json" hidden onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importBackup(await f.text()).catch(x => toast(x.message, { bad: true })) }} />
         </div>

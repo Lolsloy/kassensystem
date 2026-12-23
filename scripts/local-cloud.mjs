@@ -6,15 +6,16 @@ import { pathToFileURL } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 
 const FN = { kasse_create: ['p_id', 'p_code'], kasse_pull: ['p_code', 'p_since'], kasse_push: ['p_code', 'p_rows'], kasse_change_code: ['p_old', 'p_new'],
-  kasse_hq_create: ['p_code'], kasse_hq_list: ['p_code'], kasse_hq_add: ['p_code', 'p_stand_code'], kasse_hq_pull: ['p_code', 'p_stand', 'p_since'],
+  kasse_hq_list: ['p_code'], kasse_hq_add: ['p_code', 'p_stand_code'], kasse_hq_pull: ['p_code', 'p_stand', 'p_since'],
   kasse_hq_new_code: ['p_code', 'p_stand', 'p_new'], kasse_hq_remove: ['p_code', 'p_stand'], kasse_hq_change_code: ['p_old', 'p_new'] }
 
-export async function startCloud(port = 0) {
+export async function startCloud(port = 0, admin = '') {
   const db = new PGlite()
   await db.exec('create role anon; create role authenticated;')
   const sql = readFileSync(new URL('../supabase/setup.sql', import.meta.url), 'utf8')
   await db.exec(sql)
   await db.exec(sql) // muss wiederholbar sein
+  if (admin) await db.query('select public.kasse_hq_create($1)', [admin])
   await db.exec('set role anon')
   const server = createServer(async (req, res) => {
     res.setHeader('access-control-allow-origin', '*')
@@ -37,4 +38,4 @@ export async function startCloud(port = 0) {
   await new Promise(r => server.listen(port, '127.0.0.1', r))
   return { db, url: `http://127.0.0.1:${server.address().port}`, stop: async () => { server.close(); await db.close() } }
 }
-if (import.meta.url === pathToFileURL(process.argv[1]).href) console.log('Test-Cloud läuft:', (await startCloud(54399)).url)
+if (import.meta.url === pathToFileURL(process.argv[1]).href) console.log('Test-Cloud läuft:', (await startCloud(54399, 'TESTT-TESTT-TESTT')).url, 'Admin-Key TESTT-TESTT-TESTT')
