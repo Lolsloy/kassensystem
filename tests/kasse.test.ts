@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { makeCloud, type Cloud } from '../src/lib/cloud'
 import { derive } from '../src/lib/model'
-import { addDays, dayStart, forecasts, paidIn, topItems, totals } from '../src/lib/stats'
+import { addDays, dayStart, forecasts, dayKey, hours, openDays, paidIn, shopping, topItems, totals, why } from '../src/lib/stats'
 import type { Row } from '../src/lib/types'
 // @ts-ignore reines JS-Skript
 import { startCloud } from '../scripts/local-cloud.mjs'
@@ -60,6 +60,36 @@ describe('Berechnung', () => {
     expect(top).toHaveLength(1)
     expect(top[0]).toMatchObject({ qty: 6, revenue: 1700 })
     expect(cleanCode('abcde fghjk-lmnpq99')).toBe('ABCDE-FGHJK-LMNPQ')
+  })
+  const until = (n: number) => mk('settings', { name: 'S', until: dayKey(addDays(now, n)) })
+  it('Stand mit letztem Tag: kauft nur noch bis zum Schluss', () => {
+    const m = derive([item, stock(55), sale(-1, 10), sale(-8, 10), sale(-15, 10), until(3)])
+    expect(m.settings.limit).toBe(1000)
+    expect(openDays(m.settings, now)).toBe(4)
+    expect(shopping(m, 4, now).soon[0].f.buy).toBe(15) // 4 Tage zu 10, 25 sind da
+    const today = derive([item, stock(55), sale(-1, 10), sale(-8, 10), sale(0, 10), until(0)])
+    expect(shopping(today, 1, now)).toMatchObject({ soon: [], skip: [{ no: 'Reicht bis zum Schluss' }] })
+    expect(openDays({ until: dayKey(addDays(now, -1)) }, now)).toBe(0)
+  })
+  it('ausverkaufte Tage senken den Bedarf nicht', () => {
+    const other = mk('sale', { ts: addDays(now, -1), lines: [{ itemId: '', name: 'x', qty: 1, price: 1, cost: 0 }], total: 1, pay: 'cash' })
+    const s = shopping(derive([item, stock(20), sale(-4, 10), sale(-3, 10), { ...other, id: id(), data: { ...other.data, ts: addDays(now, -2) } }, other]), 3, now)
+    expect(s.out[0].f).toMatchObject({ perDay: expect.closeTo(10), buy: 30 })
+    expect(s.gain).toBe(30 * 170)
+    const loss = derive([{ ...item, data: { ...item.data, cost: 300 } }, stock(10), sale(-1, 10)])
+    expect(shopping(loss, 3, now)).toMatchObject({ out: [], skip: [{ no: expect.stringContaining('kein Plus') }] })
+  })
+  it('Gründe ergeben zusammen genau den Unterschied', () => {
+    const d = dayStart(now), m = derive([item, sale(-1, 10), sale(-2, 6), sale(0, 3), mk('expense', { amount: 900, note: 'x', ts: now - 1000 })])
+    const w = why(m, { span: 1, from: d, to: addDays(d, 1) }, now + 1)
+    expect(w.diff).toBe(3 * 170 - 900 - 8 * 170)
+    expect(w.parts[0].amount + w.costs).toBe(w.diff)
+  })
+  it('Uhrzeiten: Schnitt pro Verkaufstag, viel und wenig', () => {
+    const at = (day: number, h: number, q: number) => sale(0, q, { ts: new Date(addDays(dayStart(now), day)).setHours(h, 30) })
+    const h = hours(derive([item, at(-1, 10, 2), at(-1, 12, 6), at(0, 10, 2), at(0, 13, 2)]), addDays(dayStart(now), -6), addDays(dayStart(now), 1))!
+    expect(h.curve.map(c => c.revenue)).toEqual([500, 0, 750, 250])
+    expect(h).toMatchObject({ days: 2, best: { hour: 12 }, worst: { hour: 11 }, first: 630, last: 780 })
   })
   it('liest Geldbeträge und sucht tolerant', () => {
     expect(['2,50', '2.5', '1.234,5', '1.234', '7', 'x'].map(parseMoney)).toEqual([250, 250, 123450, 123400, 700, null])
@@ -132,6 +162,7 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     await a.hqChangeCode(H, 'JJJJJ-JJJJJ-JJJJJ')
     await expect(a.hqList(H)).rejects.toThrow('bad_hq')
     await expect(c.db.query('select * from public.kasse_hq_stands')).rejects.toThrow('permission denied')
+    await expect(c.db.query('select * from public.kasse_codes')).rejects.toThrow('permission denied')
     await expect(c.db.query("select public.kasse_hq_id('x')")).rejects.toThrow('permission denied')
   })
 })

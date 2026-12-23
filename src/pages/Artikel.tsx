@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { ClipboardCopy, PackagePlus, Pencil, Plus, Search, Tags, Trash2, X } from 'lucide-react'
+import { PackagePlus, Pencil, Plus, Search, Tags, Trash2, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { centsToInput, matches, money, num, parseMoney, same } from '../lib/format'
 import { forecasts, type Forecast } from '../lib/stats'
@@ -16,41 +16,25 @@ export const lasts = (f: Forecast) =>
 
 export function Artikel() {
   const { model: m } = useKasse()
-  const [cat, setCat] = useState(''), [q, setQ] = useState(''), [view, setView] = useState<'all' | 'buy'>('all')
+  const [cat, setCat] = useState(''), [q, setQ] = useState('')
   const [edit, setEdit] = useState<With<Item> | 'new' | null>(null), [stock, setStock] = useState<With<Item> | null>(null)
   const [cats, setCats] = useState(false), [catEdit, setCatEdit] = useState<With<Category> | 'new' | null>(null)
   useEffect(() => {
     if (location.hash.endsWith('/neu')) setEdit('new')
-    if (location.hash.endsWith('/einkaufen')) setView('buy')
     if (location.hash.includes('/')) history.replaceState(null, '', '#artikel')
   }, [])
-  const fc = forecasts(m), byId = new Map(fc.map(f => [f.item.id, f])), buy = fc.filter(f => f.buy > 0 || f.level === 'leer')
+  const fc = forecasts(m), byId = new Map(fc.map(f => [f.item.id, f]))
   const list = m.items.filter(i => (q ? matches(i.name, q) : !cat || i.categoryId === cat))
-  const h = m.settings.horizon
-  const copy = async () => {
-    const text = `Einkaufen für ${m.settings.name}:\n` + buy.map(f => `- ${f.buy ? f.buy + ' x ' : ''}${f.item.name}`).join('\n')
-    try { await navigator.clipboard.writeText(text); toast('Einkaufszettel kopiert') } catch { toast('Kopieren ist in diesem Browser gesperrt', { bad: true }) }
-  }
   return (
     <>
-      <Awning categories={m.categories} value={q || view === 'buy' ? '#' : cat} onChange={c => { setCat(c); setQ(''); setView('all') }} onAdd={() => setCatEdit('new')} />
+      <Awning categories={m.categories} value={q ? '#' : cat} onChange={c => { setCat(c); setQ('') }} onAdd={() => setCatEdit('new')} />
       <div className="page">
         <div className="bar">
-          <Seg label="Ansicht" value={view} onChange={setView} options={[['all', 'Alle Artikel'], ['buy', `Einkaufen${buy.length ? ` (${buy.length})` : ''}`]]} />
-          {view === 'all' && <div className="search"><Search size={18} /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Artikel suchen" aria-label="Artikel suchen" />{q && <button aria-label="Suche löschen" onClick={() => setQ('')}><X size={18} /></button>}</div>}
+          <div className="search"><Search size={18} /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Artikel suchen" aria-label="Artikel suchen" />{q && <button aria-label="Suche löschen" onClick={() => setQ('')}><X size={18} /></button>}</div>
           <button className="btn" onClick={() => setCats(true)}><Tags size={18} />Kategorien</button>
           <button className="btn main" onClick={() => setEdit('new')}><Plus size={18} />Artikel</button>
         </div>
-        {view === 'buy' ? (buy.length ? <section className="card">
-          <div className="card-head"><div><h2>Einkaufszettel</h2><p className="muted">So viel brauchst du wahrscheinlich für die nächsten {h} Verkaufstage, mit etwas Reserve.</p></div><button className="btn" onClick={copy}><ClipboardCopy size={18} />Kopieren</button></div>
-          <ul className="rows">{buy.map((f, n) => <motion.li key={f.item.id} initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: n * 0.03 }}>
-            <Pic look={f.item} name={f.item.name} size={46} /><div className="grow"><b>{f.item.name}</b><small className={'lvl ' + f.level}>{lasts(f)}</small>
-              <small>{f.learned ? `Ø ${num(f.perDay, 1)} pro Tag, gelernt aus ${f.learned} ${f.learned === 1 ? 'Verkaufstag' : 'Verkaufstagen'}` : 'Menge kann ich erst nach dem ersten Verkaufstag schätzen'}</small></div>
-            {f.buy > 0 && <strong className="need">{f.buy}<small>Stück</small></strong>}
-            <button className="btn" onClick={() => setStock(f.item)}><PackagePlus size={18} /><span className="wide-only">Eingekauft</span></button>
-          </motion.li>)}</ul></section>
-          : <Empty icon="shopping-bags" title="Du hast genug da"><p>Sobald etwas knapp wird, steht es hier mit der passenden Menge.</p></Empty>)
-        : m.items.length === 0 ? <Empty icon="shopping-bags" title="Was verkaufst du?"><p>Name, Preis und ein Bild, mehr braucht es nicht.</p><button className="btn main" onClick={() => setEdit('new')}><Plus size={18} />Ersten Artikel anlegen</button></Empty>
+        {m.items.length === 0 ? <Empty icon="shopping-bags" title="Was verkaufst du?"><p>Name, Preis und ein Bild, mehr braucht es nicht.</p><button className="btn main" onClick={() => setEdit('new')}><Plus size={18} />Ersten Artikel anlegen</button></Empty>
         : list.length === 0 ? <Empty icon="label" title="Nichts gefunden"><p>{q ? `Kein Artikel passt zu „${q}“.` : 'In dieser Kategorie ist noch nichts.'}</p></Empty>
         : <ul className="rows card"><AnimatePresence initial={false}>{list.map(i => {
           const f = byId.get(i.id), c = m.categories.find(x => x.id === i.categoryId)
@@ -109,7 +93,7 @@ function ItemForm({ item, cat, onNewCat, onDone }: { item: With<Item> | null; ca
   </form>
 }
 
-function StockForm({ item, suggest, onDone }: { item: With<Item>; suggest: number; onDone: () => void }) {
+export function StockForm({ item, suggest, onDone }: { item: With<Item>; suggest: number; onDone: () => void }) {
   const { model: m } = useKasse()
   const [mode, setMode] = useState<'buy' | 'count'>('buy'), [v, setV] = useState('')
   const have = m.stock.get(item.id) ?? 0, n = parseInt(v), ok = Number.isFinite(n) && (mode === 'count' || n > 0)

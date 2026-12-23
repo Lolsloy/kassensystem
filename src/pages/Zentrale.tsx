@@ -3,13 +3,15 @@ import { ArrowLeft, Copy, Download, Eye, EyeOff, KeyRound, LogOut, Plus, Setting
 import { useEffect, useMemo, useState } from 'react'
 import { cleanCode } from '../lib/code'
 import { setCart } from '../lib/cart'
-import { money, num, setCurrency } from '../lib/format'
+import { money, num, setCurrency, time } from '../lib/format'
 import { addStall, align, closeHq, createHq, createStall, merge, openHq, refresh, removeStall, renewHqCode, renewStallCode, useHq, type Stall } from '../lib/hq'
-import { forecasts, topItems, totals } from '../lib/stats'
+import { topItems, totals, shopping } from '../lib/stats'
 import { joinStand, useKasse } from '../lib/store'
 import { Empty, Field, Modal, Pic, Seg, toast } from '../ui/base'
-import { Bar, Heatmap, Hero, Paid, Sellers, TopList, useRange, Verlauf, type Range } from '../ui/StatBlocks'
+import { Bar, Heatmap, Hero, Hours, Paid, Sellers, TopList, useRange, Verlauf, Why, type Range } from '../ui/StatBlocks'
+import { OpenDays, type Open } from '../ui/OpenDays'
 import { lasts } from './Artikel'
+import { copyText, shoppingText } from './Einkauf'
 
 const bad = (e: unknown) => toast((e as Error).message, { bad: true })
 const copy = (t: string, what: string) => navigator.clipboard.writeText(t).then(() => toast(what + ' kopiert'), () => toast('Kopieren ist gesperrt', { bad: true }))
@@ -17,10 +19,10 @@ const copy = (t: string, what: string) => navigator.clipboard.writeText(t).then(
 export function Zentrale() {
   const hq = useHq(), { meta } = useKasse()
   useEffect(() => () => setCurrency(null), [])
-  useEffect(() => { refresh(); const t = setInterval(() => { if (!document.hidden) refresh() }, 10000); return () => clearInterval(t) }, [hq.code])
+  useEffect(() => { refresh(); const now = () => { if (!document.hidden) refresh() }, t = setInterval(now, 5000); document.addEventListener('visibilitychange', now); addEventListener('online', now); return () => { clearInterval(t); document.removeEventListener('visibilitychange', now); removeEventListener('online', now) } }, [hq.code])
   return (
     <div className="hq">
-      <header className="hq-top"><a href="#kasse" className="btn"><ArrowLeft size={18} />{meta ? 'Zur Kasse' : 'Zurück'}</a><b>Zentrale</b></header>
+      <header className="hq-top"><a href="#kasse" className="btn"><ArrowLeft size={18} />{meta ? 'Zur Kasse' : 'Zurück'}</a><b>Zentrale</b>{hq.loaded && <span className={'live' + (hq.error ? ' off' : '')} role="status">{hq.error ? `Nicht aktuell, zuletzt ${time(hq.at)}` : 'Live'}</span>}</header>
       <div className="page">{!hq.code ? <Door /> : !hq.loaded ? <div className="empty">{hq.error ? <><h3>Das klappt gerade nicht</h3><p>{hq.error}</p><div className="actions"><button className="btn main" onClick={() => refresh()}>Noch mal versuchen</button><button className="btn" onClick={closeHq}>Anderen Chef-Code eingeben</button></div></> : <p>Lade deine Stände …</p>}</div> : <Board stalls={hq.stalls} code={hq.code} error={hq.error} />}</div>
     </div>
   )
@@ -64,8 +66,11 @@ function Board({ stalls, code, error }: { stalls: Stall[]; code: string; error: 
       <div className="stats">
         <Hero m={m} r={r} />
         <Compare stalls={shown} r={r} onManage={setManage} onPick={setPick} />
+        <Why m={m} r={r} stalls={shown} />
+        <Codes stalls={one ? stalls.filter(s => s.id === one.id) : stalls} />
         <Verlauf m={m} r={r} />
         <Stocks stalls={shown} />
+        <Hours m={m} r={r} stalls={shown} />
         <Matrix stalls={shown} r={r} />
         <TopList m={m} r={r} />
         <Paid m={m} r={r} />
@@ -90,10 +95,9 @@ function Compare({ stalls, r, onManage, onPick }: { stalls: Stall[]; r: Range; o
 }
 
 function Stocks({ stalls }: { stalls: Stall[] }) {
-  const low = stalls.flatMap(s => forecasts(s.model).filter(f => ['leer', 'knapp', 'bald'].includes(f.level)).map(f => ({ f, s })))
-  const rank = { leer: 0, knapp: 1, bald: 2, gut: 3, neu: 4 }
-  low.sort((a, b) => rank[a.f.level] - rank[b.f.level] || a.f.daysLeft - b.f.daysLeft)
-  return <section className="card"><h2>Wo wird es knapp?</h2>{low.length ? <ul className="rows tallrows">{low.slice(0, 12).map(({ f, s }) => <li key={f.item.id}><Pic look={f.item} name={f.item.name} size={38} /><div className="grow"><b>{f.item.name}</b>{stalls.length > 1 && <small>{s.name}</small>}<small className={'lvl ' + f.level}>{lasts(f)}</small></div>{f.buy > 0 && <strong className="need">{f.buy}<small>kaufen</small></strong>}</li>)}</ul> : <p className="muted">Überall ist genug da.</p>}</section>
+  const low = stalls.flatMap(s => { const x = shopping(s.model); return [...x.out, ...x.soon].map(b => ({ f: b.f, s })) })
+  low.sort((a, b) => a.f.daysLeft - b.f.daysLeft)
+  return <section className="card"><div className="card-head"><h2>Einkaufen</h2>{low.length > 0 && <button className="btn" onClick={() => copyText(stalls.map(s => shoppingText(s.model)).join('\n\n'), 'Einkaufsliste kopiert')}><Copy size={18} />Liste kopieren</button>}</div>{low.length ? <ul className="rows tallrows">{low.map(({ f, s }) => <li key={f.item.id}><Pic look={f.item} name={f.item.name} size={38} /><div className="grow"><b>{f.item.name}</b>{stalls.length > 1 && <small>{s.name}</small>}<small className={'lvl ' + f.level}>{lasts(f)}</small></div>{f.buy > 0 && <strong className="need">{f.buy}<small>kaufen</small></strong>}</li>)}</ul> : <p className="muted">Überall ist genug da.</p>}</section>
 }
 
 function Matrix({ stalls, r }: { stalls: Stall[]; r: Range }) {
@@ -112,13 +116,18 @@ function Matrix({ stalls, r }: { stalls: Stall[]; r: Range }) {
   </section>
 }
 
+function Codes({ stalls }: { stalls: Stall[] }) {
+  return <section className="card"><h2>Codes</h2><p className="muted small">Hat sich jemand abgemeldet? Schick den Code, dann ist alles wieder da.</p>
+    <ul className="rows tallrows">{stalls.map(s => <li key={s.id}><div className="grow"><strong className="codeline">{s.code}</strong><small>{s.name}</small></div><button className="round" aria-label={`Code von ${s.name} kopieren`} onClick={() => copy(s.code, `Code von ${s.name}`)}><Copy size={18} /></button></li>)}</ul></section>
+}
+
 function AddStall({ stalls, onDone }: { stalls: Stall[]; onDone: () => void }) {
-  const [mode, setMode] = useState<'new' | 'code'>('new'), [name, setName] = useState(''), [from, setFrom] = useState(''), [code, setCode] = useState(''), [busy, setBusy] = useState(false)
+  const [mode, setMode] = useState<'new' | 'code'>('new'), [name, setName] = useState(''), [from, setFrom] = useState(''), [open, setOpen] = useState<Open>({}), [code, setCode] = useState(''), [busy, setBusy] = useState(false)
   const run = (p: Promise<void>, ok: string) => { setBusy(true); p.then(() => { toast(ok); onDone() }, bad).finally(() => setBusy(false)) }
-  return <form onSubmit={e => { e.preventDefault(); if (mode === 'new') run(createStall(name.trim(), from), `${name.trim()} ist eröffnet`); else run(addStall(code), 'Stand ist jetzt in der Zentrale') }}>
+  return <form onSubmit={e => { e.preventDefault(); if (mode === 'new') run(createStall(name.trim(), from, open), `${name.trim()} ist eröffnet`); else run(addStall(code), 'Stand ist jetzt in der Zentrale') }}>
     <Seg label="Hinzufügen" value={mode} onChange={setMode} options={[['new', 'Neuer Stand'], ['code', 'Vorhandener Stand']]} />
     {mode === 'new' ? <><Field label="Name des Standes"><input autoFocus value={name} onChange={e => setName(e.target.value)} maxLength={40} placeholder="z. B. Stand am Bahnhof" /></Field>
-      {stalls.length > 0 && <Field label="Artikel übernehmen von" hint="Preise und Bilder kommen mit, der Bestand startet leer."><select value={from} onChange={e => setFrom(e.target.value)}><option value="">Leer anfangen</option>{stalls.map(s => <option key={s.id} value={s.id}>{s.name} ({s.model.items.length} Artikel)</option>)}</select></Field>}</>
+      {stalls.length > 0 && <Field label="Artikel übernehmen von" hint="Preise und Bilder kommen mit, der Bestand startet leer."><select value={from} onChange={e => setFrom(e.target.value)}><option value="">Leer anfangen</option>{stalls.map(s => <option key={s.id} value={s.id}>{s.name} ({s.model.items.length} Artikel)</option>)}</select></Field>}<OpenDays value={open} onChange={setOpen} /></>
       : <Field label="Stand-Code" hint="Steht auf einem Gerät des Standes unter „Stand“."><input className="code" value={code} onChange={e => setCode(cleanCode(e.target.value))} placeholder="XXXXX-XXXXX" autoComplete="off" autoCapitalize="characters" /></Field>}
     <button className="btn main" disabled={busy || (mode === 'new' ? !name.trim() : code.length !== 11)}>{busy ? 'Moment …' : mode === 'new' ? 'Stand eröffnen' : 'Dazuholen'}</button>
   </form>

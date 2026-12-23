@@ -3,8 +3,8 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import { date, money, num } from '../lib/format'
 import type { Model } from '../lib/model'
-import { addDays, dayStart, habits, heat, paidIn, perDay, perHour, sellers, topItems, totals } from '../lib/stats'
-import { Columns } from './Chart'
+import { addDays, dayStart, habits, heat, hours, paidIn, perDay, perHour, sellers, topItems, totals, why } from '../lib/stats'
+import { Columns, HourLine } from './Chart'
 import { Count, Pic, Seg } from './base'
 
 export const WD = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag']
@@ -27,7 +27,7 @@ interface P { m: Model; r: Range }
 export function Hero({ m, r }: P) {
   const { span, day, from, to, isToday } = r, t = totals(m, from, to), goal = m.settings.goal
   // Vergleich: bei einem Tag der Schnitt der letzten 7 Verkaufstage davor, sonst der gleich lange Zeitraum davor
-  const before = span === 1 ? [...new Set(m.valid.filter(s => s.ts < day).map(s => dayStart(s.ts)))].slice(0, 7).map(d => totals(m, d, addDays(d, 1)).plus) : [totals(m, addDays(from, -span), from).plus]
+  const before = span === 1 ? [...new Set(m.valid.filter(s => s.ts < day).map(s => dayStart(s.ts)))].slice(0, 7).map(d => totals(m, d, addDays(d, 1)).plus) : [totals(m, addDays(from, -span), addDays(Math.min(to, Date.now()), -span)).plus]
   const base = before.length ? before.reduce((a, b) => a + b, 0) / before.length : 0
   const diff = base > 0 && !isToday ? Math.round((t.plus - base) / base * 100) : null
   return (
@@ -87,5 +87,42 @@ export function Sellers({ m, r }: P) {
   const list = sellers(m, r.from, r.to), max = Math.max(1, ...list.map(x => x.revenue))
   return <section className="card"><h2>Wer hat verkauft?</h2>
     {list.length ? <ol className="top">{list.map((x, i) => <li key={x.name}><div className="grow"><div className="top-text"><b>{x.name || 'Ohne Namen'}</b><span>{money(x.revenue)}</span></div><Bar v={x.revenue} max={max} i={i} title={`${x.count} Verkäufe`} /></div></li>)}</ol> : <p className="muted">Keine Verkäufe {r.word}.</p>}
+  </section>
+}
+
+/** Woran lag das Plus oder Minus? Ein Satz oben, darunter die Gründe in Euro. */
+export function verdict(m: Model, r: Range) {
+  const w = why(m, r), { cur } = w, gross = cur.revenue - cur.goods
+  if (!cur.count && !cur.expenses) return { w, text: `Keine Verkäufe ${r.word}.` }
+  if (cur.plus < 0) return { w, text: gross < 0 ? 'Minus, weil Ware unter dem Einkaufspreis verkauft wurde.' : `Minus, weil die Ausgaben (${money(cur.expenses)}) höher waren als der Gewinn an der Ware (${money(gross)}).` }
+  if (!w.hasBase) return { w, text: `${money(cur.plus)} Plus. Vergleichen kann ich, sobald es einen Zeitraum davor gibt.` }
+  if (Math.abs(w.diff) < Math.max(100, Math.abs(w.base.plus) * 0.03)) return { w, text: 'Ungefähr so viel Plus wie sonst.' }
+  const main = [...w.parts.map(p => ({ n: p.name, a: p.amount })), { n: 'die Ausgaben', a: w.costs }].sort((a, b) => (w.diff > 0 ? b.a - a.a : a.a - b.a))[0]
+  return { w, text: `${money(Math.abs(w.diff))} ${w.diff > 0 ? 'mehr' : 'weniger'} Plus als sonst, vor allem durch ${main.n}.` }
+}
+export function Why({ m, r, stalls }: P & { stalls?: { id: string; name: string; model: Model }[] }) {
+  const { w, text } = verdict(m, r), n = (v: number) => num(v, v < 10 ? 1 : 0)
+  const list = [...w.parts.map(p => {
+    const d = p.qty - p.was, gone = p.id && m.itemById.get(p.id)?.track && (m.stock.get(p.id) ?? 1) <= 0
+    return { k: p.id || 'frei', look: m.itemById.get(p.id), name: p.name, amount: p.amount, text: !w.hasBase ? `${num(p.qty)} verkauft` : Math.abs(d) < 0.05 ? 'andere Preise als sonst' : `${n(Math.abs(d))} ${d > 0 ? 'mehr' : 'weniger'} verkauft als sonst${d < 0 && gone ? ', ist ausverkauft' : ''}` }
+  }), { k: 'ausgaben', look: { icon: 'money-with-wings' }, name: 'Ausgaben', amount: w.costs, text: w.hasBase ? `${money(w.cur.expenses)} statt sonst ${money(w.base.expenses)}` : 'Standgebühr und Ähnliches' }]
+    .filter(x => Math.abs(x.amount) >= 50).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)).slice(0, 6)
+  const per = (rev: number, c: number) => (c ? rev / c : 0)
+  return <section className="card span2 why"><h2>Woran lag es?</h2><p className="lead">{text}</p>
+    {list.length > 0 && w.cur.count + w.cur.expenses > 0 && <ul className="rows">{list.map(x => <li key={x.k}><Pic look={x.look} name={x.name} size={36} /><div className="grow"><b>{x.name}</b><small>{x.text}</small></div><strong className={x.amount > 0 ? 'paid' : 'owe'}>{x.amount > 0 ? '+' : '−'}{money(Math.abs(x.amount))}</strong></li>)}</ul>}
+    {w.hasBase && w.cur.count > 0 && <p className="muted small">{num(w.cur.count)} Verkäufe statt sonst {n(w.base.count)}, pro Verkauf {money(per(w.cur.revenue, w.cur.count))} statt {money(per(w.base.revenue, w.base.count))}. „Sonst“ heißt: {r.span === 1 ? `Schnitt der letzten Verkaufstage${r.isToday ? ' bis zur gleichen Uhrzeit' : ''}` : `die ${r.span} Tage davor`}.</p>}
+    {stalls && stalls.length > 1 && <dl className="reasons">{stalls.map(s => <div key={s.id}><dt>{s.name}</dt><dd>{verdict(s.model, r).text}</dd></div>)}</dl>}
+  </section>
+}
+const clock = (min: number) => `${Math.floor(min / 60)}:${String(Math.floor(min % 60)).padStart(2, '0')}`
+export function Hours({ m, r, stalls }: P & { stalls: { id: string; name: string; model: Model }[] }) {
+  const h = hours(m, r.from, r.to)
+  return <section className="card full"><h2>Zu welcher Uhrzeit läuft es?</h2>
+    {!h ? <p className="muted">Keine Verkäufe {r.word}.</p> : <>
+      <HourLine key={r.from + '-' + r.span} data={h.curve} />
+      <div className="tablewrap"><table className="work"><thead><tr><th>Stand</th><th>{r.span === 1 ? 'Gearbeitet' : 'Gearbeitet (Ø)'}</th><th>Viel los</th><th>Wenig los</th><th>Verkaufstage</th></tr></thead><tbody>
+        {stalls.map(s => { const x = hours(s.model, r.from, r.to); return <tr key={s.id}><td><b>{s.name}</b></td>{x ? <><td>{clock(x.first)} bis {clock(x.last)}</td><td>{x.best.hour} bis {x.best.hour + 1} Uhr</td><td>{x.curve.length > 1 ? `${x.worst.hour} bis ${x.worst.hour + 1} Uhr` : '–'}</td><td>{x.days}</td></> : <td colSpan={4}>Keine Verkäufe</td>}</tr> })}
+      </tbody></table></div>
+      <p className="muted small">Gearbeitet heißt: vom ersten bis zum letzten Verkauf.{h.days > 1 ? ' Die Linie zeigt den Schnitt pro Verkaufstag.' : ''}</p></>}
   </section>
 }

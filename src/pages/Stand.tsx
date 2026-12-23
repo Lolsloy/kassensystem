@@ -6,12 +6,13 @@ import { changeCode, cloud, enterNewCode, exportBackup, leave, patch, setMeta, u
 import { applyTheme, getTheme, type Theme } from '../lib/theme'
 import { setCart } from '../lib/cart'
 import { Field, Modal, Seg, toast } from '../ui/base'
+import { OpenDays } from '../ui/OpenDays'
 import { startTour } from '../ui/Tour'
 
 export function Stand() {
   const { model: m, meta, sync, pending } = useKasse()
   const s = m.settings, id = meta!.standId, set = (c: Partial<typeof s>) => patch('settings', id, c)
-  const [name, setName] = useState(s.name), [goal, setGoal] = useState(s.goal ? centsToInput(s.goal) : ''), [seller, setSeller] = useState(meta!.seller)
+  const [name, setName] = useState(s.name), [goal, setGoal] = useState(s.goal ? centsToInput(s.goal) : ''), [limit, setLimit] = useState(centsToInput(s.limit)), [seller, setSeller] = useState(meta!.seller)
   const [theme, setTheme] = useState<Theme>(getTheme), [ask, setAsk] = useState<'leave' | 'code' | null>(null), [code, setCode] = useState('')
   const only = meta!.demo ? false : !meta!.registered || pending > 0
   const save = () => {
@@ -28,6 +29,8 @@ export function Stand() {
           <Field label="Währung"><select value={s.currency} onChange={e => set({ currency: e.target.value as 'EUR' })}><option value="EUR">Euro</option><option value="CHF">Franken</option></select></Field>
         </div>
         <Field label="Einkauf planen für" hint="So viele Verkaufstage soll der Vorrat reichen."><select value={s.horizon} onChange={e => set({ horizon: +e.target.value })}>{[1, 2, 3, 5, 7, 14].map(n => <option key={n} value={n}>{n} {n === 1 ? 'Verkaufstag' : 'Verkaufstage'}</option>)}</select></Field>
+        <Field label="Höchste Schulden pro Person" hint="Darüber geht „Auf Konto“ erst wieder nach einer Zahlung."><input inputMode="decimal" value={limit} onChange={e => setLimit(e.target.value)} onBlur={() => { const c = parseMoney(limit), v = c === null || c < 0 ? s.limit : c; if (v !== s.limit) set({ limit: v }); setLimit(centsToInput(v)) }} /></Field>
+        <OpenDays value={{ from: s.from, until: s.until }} onChange={set} />
         <label className="check"><input type="checkbox" checked={s.change !== false} onChange={e => set({ change: e.target.checked })} /><span>Rückgeld beim Kassieren ausrechnen</span></label>
       </section>
       {!meta!.demo && <section className="card"><h2>Stand-Code</h2>

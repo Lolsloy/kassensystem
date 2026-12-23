@@ -56,13 +56,13 @@ const STARTER = [
   ['Softdrinks', 'cup-with-straw', '#2f8fd8'], ['Essen', 'hamburger', '#e2572b'], ['Süßspeisen', 'waffle', '#d6478f'],
 ] as const
 
-export async function createStand(name: string, seller: string, demo?: (r: typeof row) => Row[]) {
+export async function createStand(name: string, seller: string, demo?: (r: typeof row) => Row[], open: { from?: string; until?: string } = {}) {
   await reset()
   const standId = crypto.randomUUID()
   meta = { standId, code: newCode(), since: 0, registered: false, demo: !!demo, seller }
   await idb.saveMeta(meta)
   write([
-    row('settings', { name, currency: 'EUR', goal: 0, horizon: 3 }, standId),
+    row('settings', { name, currency: 'EUR', goal: 0, horizon: 3, limit: 1000, ...open }, standId),
     ...(demo ? demo(row) : STARTER.map(([n, icon, color], sort) => row('category', { name: n, icon, color, sort }))),
   ])
   navigator.storage?.persist?.()

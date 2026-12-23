@@ -7,10 +7,10 @@ import type { Category, Item, Row } from './types'
 
 // Die Zentrale: ein Chef-Code, viele Stände. Sie liest nur mit und verwaltet die Stand-Codes.
 export interface Stall { id: string; code: string; name: string; model: Model }
-export interface Hq { code: string | null; stalls: Stall[]; loaded: boolean; error: string }
+export interface Hq { code: string | null; stalls: Stall[]; loaded: boolean; error: string; at: number /* letzter geglückter Abgleich */ }
 const KEY = 'kasse-zentrale'
 const data = new Map<string, { rows: Map<string, Row>; since: number; model: Model }>()
-let hq: Hq = { code: localStorage.getItem(KEY), stalls: [], loaded: false, error: '' }
+let hq: Hq = { code: localStorage.getItem(KEY), stalls: [], loaded: false, error: '', at: 0 }
 const subs = new Set<() => void>()
 const emit = (c: Partial<Hq>) => { hq = { ...hq, ...c }; subs.forEach(f => f()) }
 export const useHq = () => useSyncExternalStore(f => { subs.add(f); return () => { subs.delete(f) } }, () => hq)
@@ -58,7 +58,8 @@ async function load() {
       if (fresh) { d.model = derive(d.rows.values()); changed = true }
     }))
     if (hq.code !== code) return
-    if (changed || !hq.loaded || hq.error) emit({ loaded: true, error: '', stalls: list.map(s => ({ id: s.stand, code: s.code, model: data.get(s.stand)!.model, name: data.get(s.stand)!.model.settings.name })) })
+    emit({ at: Date.now(), error: '' })
+    if (changed || !hq.loaded) emit({ loaded: true, error: '', stalls: list.map(s => ({ id: s.stand, code: s.code, model: data.get(s.stand)!.model, name: data.get(s.stand)!.model.settings.name })) })
   } catch (e) { if (hq.code === code) emit({ error: explain(e) }) }
 }
 
@@ -77,14 +78,14 @@ export async function renewHqCode() {
   emit({ code: next })
 }
 /** Neuer Stand, auf Wunsch mit Kategorien und Artikeln eines vorhandenen (ohne Bestand). */
-export async function createStall(name: string, copyFrom: string) {
+export async function createStall(name: string, copyFrom: string, open: { from?: string; until?: string } = {}) {
   const id = crypto.randomUUID(), code = newCode(), c = need()
   const src = hq.stalls.find(s => s.id === copyFrom)?.model
   const mk = (kind: Row['kind'], d: object, rid: string = crypto.randomUUID()): Row => ({ id: rid, kind, data: d, deleted: false })
   const cats = new Map(src?.categories.map(x => [x.id, crypto.randomUUID() as string]))
   const strip = <T extends { id: string }>({ id: _, ...d }: T) => d
   const rows = [
-    mk('settings', { currency: 'EUR', goal: 0, horizon: 3, ...src?.settings, name }, id),
+    mk('settings', { currency: 'EUR', goal: 0, horizon: 3, limit: 1000, ...src?.settings, name, from: open.from, until: open.until }, id),
     ...(src ? src.categories.map(x => mk('category', strip<Category & { id: string }>(x), cats.get(x.id)))
       : [['Softdrinks', 'cup-with-straw', '#2f8fd8'], ['Essen', 'hamburger', '#e2572b'], ['Süßspeisen', 'waffle', '#d6478f']].map(([n, icon, color], sort) => mk('category', { name: n, icon, color, sort }))),
     ...(src?.items.map(x => mk('item', { ...strip<Item & { id: string }>(x), categoryId: cats.get(x.categoryId) ?? '' })) ?? []),

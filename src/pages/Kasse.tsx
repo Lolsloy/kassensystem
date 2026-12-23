@@ -1,10 +1,10 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { Banknote, Check, CreditCard, Minus, NotebookPen, Plus, Search, Trash2, UserPlus, X } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { addFree, change, setCart, useCart } from '../lib/cart'
 import { matches, money, num, parseMoney, same } from '../lib/format'
 import { addDays, dayStart, forecasts, totals } from '../lib/stats'
-import { add, patch, useKasse } from '../lib/store'
+import { add, patch, sync, useKasse } from '../lib/store'
 import type { Line, Pay } from '../lib/types'
 import { Awning } from '../ui/Awning'
 import { Count, Empty, Field, Modal, Pic, toast } from '../ui/base'
@@ -126,6 +126,7 @@ function Checkout({ lines: now, total: sum, onDone }: { lines: Line[]; total: nu
   const [lines] = useState(now), [total] = useState(sum) // bleibt stehen, wenn der Bon geleert wird
   const [pay, setPay] = useState<Pay>('cash'), [given, setGiven] = useState(''), [q, setQ] = useState('')
   const [done, setDone] = useState<{ id: string; back: number; who?: string; after?: number } | null>(null)
+  useEffect(() => { sync() }, [pay]) // vor dem Buchen die neuesten Kontostände holen
   const got = parseMoney(given)
   const finish = (kind: Pay, back = 0, person?: { id: string; name: string }) => {
     const id = add('sale', { ts: Date.now(), lines, total, pay: kind, ...(person ? { personId: person.id } : {}), ...(meta?.seller ? { seller: meta.seller } : {}) })
@@ -142,7 +143,8 @@ function Checkout({ lines: now, total: sum, onDone }: { lines: Line[]; total: nu
     </div>
   )
   const notes = [...new Set([500, 1000, 2000, 5000, 10000].flatMap(n => (n > total ? [n] : Math.ceil(total / n) * n > total ? [Math.ceil(total / n) * n] : [])))].sort((a, b) => a - b).slice(0, 5)
-  const people = m.people.filter(p => matches(p.name, q))
+  const people = m.people.filter(p => matches(p.name, q)), limit = m.settings.limit
+  const over = (b: number) => b + total > limit
   return (
     <div className="pay">
       <div className="pay-sum"><span>Zu zahlen</span><strong>{money(total)}</strong></div>
@@ -161,9 +163,10 @@ function Checkout({ lines: now, total: sum, onDone }: { lines: Line[]; total: nu
       {pay === 'card' && <><p className="muted">Kassiere {money(total)} am Kartengerät und bestätige dann hier.</p><button className="btn main big" onClick={() => finish('card')}>Karte hat geklappt</button></>}
       {pay === 'tab' && <>
         <div className="search"><Search size={18} /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Wessen Konto? Name suchen" aria-label="Person suchen" /></div>
+        <p className="muted small">{limit ? `Höchstens ${money(limit)} Schulden pro Person.` : 'Nur mit Guthaben, Schulden sind ausgeschaltet.'}</p>
         <div className="picklist">
-          {people.map(p => <button key={p.id} onClick={() => finish('tab', 0, p)}><Pic name={p.name} size={38} color="var(--berry)" /><b>{p.name}</b><small className="right">{state(m.balance.get(p.id) ?? 0)}<br />danach: {state((m.balance.get(p.id) ?? 0) + total)}</small></button>)}
-          {q.trim() && !m.people.some(p => same(p.name, q)) && <button onClick={() => { const name = q.trim(); finish('tab', 0, { id: add('person', { name }), name }) }}><span className="pic word" style={{ '--s': '38px', '--c': 'var(--good)' } as React.CSSProperties}><UserPlus size={18} /></span><b>„{q.trim()}“ neu anlegen</b></button>}
+          {people.map(p => { const b = m.balance.get(p.id) ?? 0, no = over(b); return <button key={p.id} disabled={no} onClick={() => finish('tab', 0, p)}><Pic name={p.name} size={38} color="var(--berry)" /><b>{p.name}</b><small className="right">{state(b)}<br />{no ? <em className="stop">{b > 0 ? `Muss erst ${money(b + total - limit)} zurückzahlen` : `Es fehlen ${money(b + total - limit)}`}</em> : <>danach: {state(b + total)}</>}</small></button> })}
+          {q.trim() && !m.people.some(p => same(p.name, q)) && <button disabled={over(0)} onClick={() => { const name = q.trim(); finish('tab', 0, { id: add('person', { name }), name }) }}><span className="pic word" style={{ '--s': '38px', '--c': 'var(--good)' } as React.CSSProperties}><UserPlus size={18} /></span><b>„{q.trim()}“ neu anlegen</b>{over(0) && <small className="right"><em className="stop">Höchstens {money(limit)} Schulden</em></small>}</button>}
           {!m.people.length && !q && <p className="muted">Tippe einen Namen ein, um die erste Person anzulegen.</p>}
         </div>
       </>}

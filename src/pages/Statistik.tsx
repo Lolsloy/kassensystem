@@ -4,7 +4,7 @@ import { date, money, parseMoney, time } from '../lib/format'
 import { forecasts } from '../lib/stats'
 import { add, patch, remove, useKasse } from '../lib/store'
 import { Empty, Field, Modal, Pic, toast } from '../ui/base'
-import { Heatmap, Hero, Paid, PAY, Sellers, TopList, useRange, Verlauf } from '../ui/StatBlocks'
+import { Heatmap, Hero, Paid, PAY, Sellers, TopList, useRange, Verlauf, Why } from '../ui/StatBlocks'
 import { lasts } from './Artikel'
 
 
@@ -29,20 +29,21 @@ export function Statistik() {
       {!m.sales.length && !m.expenses.length ? <Empty icon="party-popper" title="Hier wächst deine Statistik"><p>Nach dem ersten Verkauf siehst du dein Plus, deine Renner und was bald ausgeht.</p><a className="btn main" href="#kasse">Zur Kasse</a></Empty> : <div className="stats">
         <Hero m={m} r={r} />
         <Verlauf m={m} r={r} />
-        <section className="card"><div className="card-head"><h2>Bald leer</h2><a className="link" href="#artikel/einkaufen">Einkaufszettel</a></div>
-          {urgent.length ? <ul className="rows">{urgent.map(f => <li key={f.item.id}><Pic look={f.item} name={f.item.name} size={40} /><div className="grow"><b>{f.item.name}</b><small className={'lvl ' + f.level}>{lasts(f)}</small></div>{f.buy > 0 && <strong className="need">{f.buy}<small>kaufen</small></strong>}</li>)}</ul> : <p className="muted">Alles reicht noch für die nächsten {m.settings.horizon} Verkaufstage.</p>}
+        <section className="card"><div className="card-head"><h2>Bald leer</h2><a className="link" href="#einkauf">Einkaufsliste</a></div>
+          {urgent.length ? <ul className="rows">{urgent.map(f => <li key={f.item.id}><Pic look={f.item} name={f.item.name} size={40} /><div className="grow"><b>{f.item.name}</b><small className={'lvl ' + f.level}>{lasts(f)}</small></div>{f.buy > 0 && <strong className="need">{f.buy}<small>kaufen</small></strong>}</li>)}</ul> : <p className="muted">Alles reicht noch für die nächsten Verkaufstage.</p>}
         </section>
-        <TopList m={m} r={r} />
+        <Why m={m} r={r} />
         <Paid m={m} r={r} />
-        <Heatmap m={m} />
+        <TopList m={m} r={r} />
         <Sellers m={m} r={r} />
-        <section className="card span2"><div className="card-head"><h2>Verkäufe</h2><button className="btn" onClick={csv} disabled={!sales.length}><Download size={18} />Für Excel</button></div>
+        <Heatmap m={m} />
+        <section className="card"><div className="card-head"><h2>Ausgaben</h2><button className="btn" onClick={() => setExp(true)}><Plus size={18} />Neu</button></div>
+          {costs.length ? <ul className="rows">{costs.map(e => <li key={e.id}><div className="grow"><b>{e.note}</b><small>{date(e.ts)}</small></div><strong>{money(e.amount)}</strong><button className="round" aria-label={`${e.note} löschen`} onClick={() => { remove(e.id); toast('Ausgabe gelöscht', { undo: () => patch('expense', e.id, {}) }) }}><Trash2 size={16} /></button></li>)}</ul> : <p className="muted">Standgebühr, Strom, Servietten: trag es ein, dann stimmt dein Plus. Ware nicht, die zählt schon über den Einkaufspreis.</p>}
+        </section>
+        <section className="card full"><div className="card-head"><h2>Verkäufe</h2><button className="btn" onClick={csv} disabled={!sales.length}><Download size={18} />Für Excel</button></div>
           {sales.length ? <ul className="rows log">{sales.slice(0, more).map(s => <li key={s.id} className={s.void ? 'void' : ''}><div className="grow"><b>{s.lines.map(l => `${l.qty}× ${l.name}`).join(', ')}</b><small>{span > 1 && date(s.ts) + ', '}{time(s.ts)}, {PAY[s.pay]}{s.personId ? ` bei ${m.people.find(p => p.id === s.personId)?.name ?? 'gelöschter Person'}` : ''}{s.seller ? `, von ${s.seller}` : ''}{s.void ? ', storniert' : ''}</small></div><strong>{money(s.total)}</strong>
             <button className="link" onClick={() => { patch('sale', s.id, { void: !s.void }); toast(s.void ? 'Verkauf zählt wieder' : 'Verkauf storniert, Bestand ist zurück', { undo: () => patch('sale', s.id, { void: !!s.void }) }) }}>{s.void ? 'Zurückholen' : 'Storno'}</button></li>)}</ul> : <p className="muted">Keine Verkäufe {word}.</p>}
           {sales.length > more && <button className="link" onClick={() => setMore(more + 30)}>Mehr anzeigen ({sales.length - more})</button>}
-        </section>
-        <section className="card"><div className="card-head"><h2>Ausgaben</h2><button className="btn" onClick={() => setExp(true)}><Plus size={18} />Neu</button></div>
-          {costs.length ? <ul className="rows">{costs.map(e => <li key={e.id}><div className="grow"><b>{e.note}</b><small>{date(e.ts)}</small></div><strong>{money(e.amount)}</strong><button className="round" aria-label={`${e.note} löschen`} onClick={() => { remove(e.id); toast('Ausgabe gelöscht', { undo: () => patch('expense', e.id, {}) }) }}><Trash2 size={16} /></button></li>)}</ul> : <p className="muted">Standgebühr, Strom, Servietten: trag es ein, dann stimmt dein Plus. Ware nicht, die zählt schon über den Einkaufspreis.</p>}
         </section>
       </div>}
       <Modal open={exp} onClose={() => setExp(false)} title="Neue Ausgabe"><ExpenseForm ts={isToday || span > 1 ? Date.now() : day + 43200000} onDone={() => setExp(false)} /></Modal>

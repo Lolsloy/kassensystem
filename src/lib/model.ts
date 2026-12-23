@@ -20,7 +20,7 @@ export interface Model {
  *  So stimmen sie auch dann, wenn zwei Geräte gleichzeitig verkaufen. */
 export function derive(all: Iterable<Row>): Model {
   const m: Model = {
-    settings: { name: 'Mein Stand', currency: 'EUR', goal: 0, horizon: 3 },
+    settings: { name: 'Mein Stand', currency: 'EUR', goal: 0, horizon: 3, limit: 1000 },
     categories: [], items: [], itemById: new Map(), sales: [], valid: [], people: [], debts: [], expenses: [], moves: [],
     stock: new Map(), balance: new Map(),
   }

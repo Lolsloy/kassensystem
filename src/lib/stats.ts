@@ -60,7 +60,8 @@ export interface Forecast {
 /** Prognose aus der Erfahrung: Durchschnitt je Verkaufstag, neuere Tage zählen mehr (Faktor 0,85 pro Tag zurück).
  *  Verkaufstage sind nur Tage mit Verkäufen, Ruhetage verfälschen also nichts.
  *  Der heutige Tag zählt erst mit, wenn er den Schnitt übertrifft oder noch keine Erfahrung da ist. */
-export function forecasts(m: Model, now = Date.now()): Forecast[] {
+export function forecasts(m: Model, now = Date.now(), horizon = planDays(m, now)): Forecast[] {
+  const left = openDays(m.settings, now), closing = left !== null && horizon >= left
   const today = dayStart(now)
   const days = new Map<number, Map<string, number>>()
   const first = new Map<string, number>()
@@ -73,11 +74,21 @@ export function forecasts(m: Model, now = Date.now()): Forecast[] {
     for (const l of s.lines) { day.set(l.itemId, (day.get(l.itemId) ?? 0) + l.qty); seen(l.itemId, s.ts) }
   }
   const past = [...days.keys()].filter(d => d < today).sort((a, b) => b - a).slice(0, 30)
+  const moved = new Map<string, Map<number, number>>()
+  m.moves.forEach(x => { const d = dayStart(x.ts), k = moved.get(x.itemId) ?? new Map<number, number>(); k.set(d, (k.get(d) ?? 0) + x.qty); moved.set(x.itemId, k) })
+  // Tage, an denen der Artikel schon morgens leer war, sagen nichts darüber, wie gut er läuft.
+  const wasOut = (id: string, d: number) => {
+    if (days.get(d)?.get(id) || (moved.get(id)?.get(d) ?? 0) > 0) return false
+    let s = m.stock.get(id) ?? 0
+    days.forEach((q, k) => { if (k >= d) s += q.get(id) ?? 0 })
+    moved.get(id)?.forEach((q, k) => { if (k >= d) s -= q })
+    return s <= 0
+  }
   const order: Level[] = ['leer', 'knapp', 'bald', 'gut', 'neu']
 
   return m.items.filter(i => i.track).map((item): Forecast => {
     const stock = m.stock.get(item.id) ?? 0
-    const mine = past.filter(d => d >= (first.get(item.id) ?? Infinity)).map(d => days.get(d)!.get(item.id) ?? 0)
+    const mine = past.filter(d => d >= (first.get(item.id) ?? Infinity) && !wasOut(item.id, d)).map(d => days.get(d)!.get(item.id) ?? 0)
     const sold = days.get(today)?.get(item.id) ?? 0
     let w = 0, sum = 0
     mine.forEach((q, i) => { const k = 0.85 ** i; w += k; sum += k * q })
@@ -93,10 +104,11 @@ export function forecasts(m: Model, now = Date.now()): Forecast[] {
       if (hours >= 0.75) { const h = stock / (sold / hours); if (h <= 6) hoursLeft = h }
     }
     const daysLeft = stock <= 0 ? 0 : perDay ? stock / perDay : Infinity
-    const horizon = m.settings.horizon
-    const buy = Math.max(0, Math.ceil(perDay * horizon + spread * Math.sqrt(horizon) - Math.max(0, stock) - 1e-9))
+    // Kurz vor Schluss ohne Reserve, und was heute schon verkauft ist, zählt nicht doppelt.
+    const need = closing ? perDay * Math.max(0, horizon - 1) + (horizon ? Math.max(0, perDay - sold) : 0) : perDay * horizon + spread * Math.sqrt(horizon)
+    const buy = Math.max(0, Math.ceil(need - Math.max(0, stock) - 1e-9))
     const level: Level = stock <= 0 ? 'leer' : !learned ? 'neu' : daysLeft <= 1 || (hoursLeft ?? 9) <= 2 ? 'knapp' : daysLeft < horizon ? 'bald' : 'gut'
-    return { item, stock, perDay, daysLeft, hoursLeft, buy: level === 'gut' ? 0 : buy, learned, level }
+    return { item, stock, perDay, daysLeft, hoursLeft, buy: level === 'gut' && !closing ? 0 : buy, learned, level }
   }).sort((a, b) => order.indexOf(a.level) - order.indexOf(b.level) || a.daysLeft - b.daysLeft)
 }
 
@@ -134,4 +146,74 @@ export function heat(m: Model) {
   const used = Array.from({ length: 24 }, (_, h) => h).filter(h => sum.some(r => r[h] > 0))
   const hours = Array.from({ length: used.at(-1)! - used[0] + 1 }, (_, i) => used[0] + i)
   return { avg, hours, days: days.map(d => d.size), max: Math.max(...avg.flat()) }
+}
+
+/** Tage als 'JJJJ-MM-TT', damit sie auf jedem Gerät derselbe Kalendertag sind. */
+export const keyDay = (k: string) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d).getTime() }
+export const dayKey = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+/** Wie viele Tage ist der Stand noch offen, heute mitgezählt? null = ohne Ende. */
+export function openDays(s: { from?: string; until?: string }, now = Date.now()) {
+  if (!s.until) return null
+  const start = Math.max(dayStart(now), s.from ? keyDay(s.from) : 0)
+  return Math.max(0, Math.round((keyDay(s.until) - start) / DAY) + 1)
+}
+/** Für so viele Tage wird eingekauft: bei absehbarem Ende genau bis dahin. */
+export function planDays(m: Model, now = Date.now()) {
+  const left = openDays(m.settings, now)
+  return left === null ? m.settings.horizon : left <= 14 ? left : Math.min(left, m.settings.horizon)
+}
+
+export interface Buy { f: Forecast; gain: number; top: boolean; no: string }
+/** Einkaufsliste: was fertig ist, was bald fertig ist und was sich nicht (mehr) lohnt. */
+export function shopping(m: Model, h = planDays(m), now = Date.now()) {
+  const left = openDays(m.settings, now), fc = forecasts(m, now, h)
+  const margin = (f: Forecast) => f.item.price - f.item.cost
+  const best = fc.filter(f => f.learned && f.perDay * margin(f) > 0).sort((a, b) => b.perDay * margin(b) - a.perDay * margin(a)).slice(0, 3)
+  const all = fc.map((f): Buy => ({
+    f, gain: f.buy * margin(f), top: best.includes(f),
+    no: f.item.cost > 0 && margin(f) <= 0 ? 'Bringt kein Plus, der Einkauf ist so teuer wie der Verkauf'
+      : f.learned >= 2 && f.perDay * h < 0.5 ? 'Wird kaum noch verkauft'
+      : left !== null && h >= left && f.learned && f.stock > 0 && !f.buy ? 'Reicht bis zum Schluss' : '',
+  }))
+  const byGain = (a: Buy, b: Buy) => b.gain - a.gain
+  const out = all.filter(b => !b.no && b.f.stock <= 0).sort(byGain), soon = all.filter(b => !b.no && b.f.stock > 0 && b.f.buy > 0).sort(byGain), need = [...out, ...soon]
+  return { out, soon, skip: all.filter(b => b.no), cost: need.reduce((a, b) => a + b.f.buy * b.f.item.cost, 0), gain: need.reduce((a, b) => a + b.gain, 0), noCost: need.filter(b => b.f.buy && !b.f.item.cost).length }
+}
+
+export interface Reason { text: string; amount: number }
+/** Woran lag es? Zerlegt das Plus in Artikel und Ausgaben, verglichen mit sonst.
+ *  Ein Tag wird mit den letzten 7 Verkaufstagen verglichen (heute nur bis zur gleichen Uhrzeit), sonst mit dem Zeitraum davor. */
+export function why(m: Model, r: { span: number; from: number; to: number }, now = Date.now()) {
+  const end = Math.min(r.to, Math.max(now, r.from))
+  const windows: [number, number][] = r.span === 1
+    ? [...new Set(m.valid.filter(s => s.ts < r.from).map(s => dayStart(s.ts)))].slice(0, 7).map(d => [d, end === r.to ? addDays(d, 1) : d + end - r.from])
+    : [[addDays(r.from, -r.span), addDays(end, -r.span)]]
+  const cur = totals(m, r.from, end), old = windows.map(w => totals(m, ...w))
+  const hasBase = old.some(t => t.count > 0), n = Math.max(1, windows.length)
+  const avg = (k: keyof Totals) => (hasBase ? old.reduce((a, t) => a + t[k], 0) / n : 0)
+  const items = new Map<string, { name: string; id: string; qty: number; plus: number; was: number; wasPlus: number }>()
+  const put = (t: Top, before: boolean) => {
+    const k = t.itemId || 'frei', x = items.get(k) ?? { name: t.itemId ? t.name : 'Freie Beträge', id: t.itemId, qty: 0, plus: 0, was: 0, wasPlus: 0 }
+    if (before) { x.was += t.qty / n; x.wasPlus += t.plus / n } else { x.qty += t.qty; x.plus += t.plus }
+    items.set(k, x)
+  }
+  topItems(m, r.from, end).forEach(t => put(t, false))
+  if (hasBase) windows.forEach(w => topItems(m, ...w).forEach(t => put(t, true)))
+  const parts = [...items.values()].map(x => ({ ...x, amount: Math.round(x.plus - x.wasPlus) }))
+  return { cur, hasBase, diff: Math.round(cur.plus - avg('plus')), base: { plus: avg('plus'), expenses: avg('expenses'), count: avg('count'), revenue: avg('revenue') }, parts, costs: Math.round(avg('expenses') - cur.expenses) }
+}
+
+/** Umsatz je Uhrzeit im Schnitt der Verkaufstage, dazu wann der Stand gearbeitet hat (erster bis letzter Verkauf). */
+export function hours(m: Model, from: number, to: number) {
+  const days = new Map<number, { first: number; last: number }>(), sum = Array(24).fill(0) as number[], count = Array(24).fill(0) as number[]
+  for (const s of m.valid) if (s.ts >= from && s.ts < to) {
+    const k = dayStart(s.ts), d = days.get(k), t = new Date(s.ts), min = t.getHours() * 60 + t.getMinutes()
+    days.set(k, { first: Math.min(d?.first ?? 1440, min), last: Math.max(d?.last ?? 0, min) })
+    sum[t.getHours()] += s.total; count[t.getHours()]++
+  }
+  if (!days.size) return null
+  const used = sum.map((_, h) => h).filter(h => count[h]), n = days.size, all = [...days.values()]
+  const curve = Array.from({ length: used.at(-1)! - used[0] + 1 }, (_, i) => ({ hour: used[0] + i, revenue: sum[used[0] + i] / n, count: count[used[0] + i] / n }))
+  const byRev = [...curve].sort((a, b) => b.revenue - a.revenue)
+  return { days: n, curve, best: byRev[0], worst: byRev.at(-1)!, first: all.reduce((a, d) => a + d.first, 0) / n, last: all.reduce((a, d) => a + d.last, 0) / n }
 }

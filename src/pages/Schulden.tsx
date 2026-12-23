@@ -30,7 +30,7 @@ export function Schulden() {
         : !list.length ? <p className="muted">Hier ist niemand.</p> : <ul className="rows card"><AnimatePresence initial={false}>{list.map(p => <motion.li key={p.id} layout exit={{ opacity: 0 }}>
           <button className="plain person" onClick={() => setOpen(p.id)}>
             <Pic name={p.name} size={46} color={bal(p.id) > 0 ? 'var(--berry)' : 'var(--good)'} />
-            <span className="grow"><b>{p.name}</b><small>{bal(p.id) > 0 ? 'Schulden' : bal(p.id) < 0 ? 'Guthaben' : 'ausgeglichen'}</small>{bal(p.id) !== 0 && <i className={'meter' + (bal(p.id) < 0 ? ' credit' : '')}><motion.u initial={{ width: 0 }} animate={{ width: Math.abs(bal(p.id)) / max * 100 + '%' }} /></i>}</span>
+            <span className="grow"><b>{p.name}</b><small>{bal(p.id) > 0 ? (bal(p.id) >= m.settings.limit ? 'Schulden, Grenze erreicht' : 'Schulden') : bal(p.id) < 0 ? 'Guthaben' : 'ausgeglichen'}</small>{bal(p.id) !== 0 && <i className={'meter' + (bal(p.id) < 0 ? ' credit' : '')}><motion.u initial={{ width: 0 }} animate={{ width: Math.abs(bal(p.id)) / max * 100 + '%' }} /></i>}</span>
             <strong className={bal(p.id) > 0 ? 'owe' : bal(p.id) < 0 ? 'paid' : ''}>{money(Math.abs(bal(p.id)))}</strong>
           </button></motion.li>)}</AnimatePresence></ul>}
       <Modal open={!!person} onClose={() => setOpen(null)} title={person?.name ?? ''}>{person && <PersonView id={person.id} onDone={() => setOpen(null)} />}</Modal>
@@ -43,7 +43,7 @@ function PersonView({ id, onDone }: { id: string; onDone: () => void }) {
   const p = m.people.find(x => x.id === id)!, bal = m.balance.get(id) ?? 0
   const [mode, setMode] = useState<'pay' | 'owe'>('pay'), [v, setV] = useState(''), [note, setNote] = useState('')
   const [edit, setEdit] = useState(false), [name, setName] = useState(p.name)
-  const c = parseMoney(v), ok = c !== null && c > 0
+  const c = parseMoney(v), limit = m.settings.limit, over = mode === 'owe' && c !== null && c > 0 && bal + c > limit, ok = c !== null && c > 0 && !over
   const book = (amount: number) => {
     const d = add('debt', { personId: id, amount, ts: Date.now(), ...(note.trim() ? { note: note.trim() } : {}) })
     setV(''); setNote(''); toast(amount < 0 ? `${money(-amount)} eingezahlt` : `${money(amount)} abgezogen`, { undo: () => remove(d) })
@@ -59,6 +59,7 @@ function PersonView({ id, onDone }: { id: string; onDone: () => void }) {
       <Seg label="Buchung" value={mode} onChange={setMode} options={[['pay', <><ArrowDownLeft size={16} /> Zahlt ein</>], ['owe', <><ArrowUpRight size={16} /> Abziehen</>]]} />
       <div className="pair"><Field label="Betrag"><input inputMode="decimal" value={v} onChange={e => setV(e.target.value)} placeholder="0,00" /></Field><Field label="Notiz"><input value={note} onChange={e => setNote(e.target.value)} maxLength={60} placeholder={mode === 'owe' ? 'z. B. 2 Bier' : 'z. B. bar'} /></Field></div>
       {mode === 'pay' && <div className="chips">{[500, 1000, 2000, 5000].map(x => <button type="button" key={x} onClick={() => setV(String(x / 100))}>{money(x, true)}</button>)}</div>}
+      {over && <p className="err" role="alert">Höchstens {money(limit)} Schulden pro Person. {bal > 0 ? 'Erst muss etwas zurückgezahlt werden.' : ''}</p>}
       {ok && <p className="muted">Danach: {(n => (n > 0 ? `${money(n)} Schulden` : n < 0 ? `${money(-n)} Guthaben` : 'ausgeglichen'))(bal + (mode === 'pay' ? -c : c))}</p>}
       <button className="btn main" disabled={!ok}>{mode === 'owe' ? 'Vom Konto abziehen' : 'Einzahlung eintragen'}</button>
     </form>

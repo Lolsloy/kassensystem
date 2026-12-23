@@ -1,6 +1,6 @@
 // Alle Geldbeträge sind ganze Cent, alle Zeitpunkte Millisekunden.
 export interface Look { icon?: string; image?: string }
-export interface Settings { name: string; currency: 'EUR' | 'CHF'; goal: number; horizon: number; change?: boolean /* Rückgeld berechnen, fehlt = ja */ }
+export interface Settings { name: string; currency: 'EUR' | 'CHF'; goal: number; horizon: number; limit: number /* höchste Schulden pro Person */; from?: string; until?: string /* offen von/bis, JJJJ-MM-TT */; change?: boolean /* Rückgeld berechnen, fehlt = ja */ }
 export interface Category extends Look { name: string; color: string; sort: number }
 export interface Item extends Look { name: string; categoryId: string; price: number; cost: number; track: boolean }
 export interface Move { itemId: string; qty: number; ts: number; reason: 'buy' | 'count' }

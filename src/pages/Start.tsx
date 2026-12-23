@@ -4,18 +4,19 @@ import { cleanCode } from '../lib/code'
 import { demo } from '../lib/demo'
 import { cloud, createStand, importBackup, joinStand } from '../lib/store'
 import { Awning } from '../ui/Awning'
+import { OpenDays, type Open } from '../ui/OpenDays'
 import { Field, Seg, toast } from '../ui/base'
 
 const SHOW = [['Softdrinks', 'cup-with-straw'], ['Essen', 'hamburger'], ['Süßspeisen', 'waffle'], ['Heißes', 'hot-beverage'], ['Snacks', 'popcorn']].map(([name, icon], sort) => ({ id: name, name, icon, color: '', sort }))
 export function Start() {
   const [mode, setMode] = useState<'new' | 'join'>('new')
-  const [name, setName] = useState(''), [seller, setSeller] = useState(''), [code, setCode] = useState('')
+  const [name, setName] = useState(''), [seller, setSeller] = useState(''), [open, setOpen] = useState<Open>({}), [code, setCode] = useState('')
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [cat, setCat] = useState('Essen')
   const file = useRef<HTMLInputElement>(null)
   const go = async (e: FormEvent) => {
     e.preventDefault(); setErr(''); setBusy(true)
     try {
-      if (mode === 'new') { await createStand(name.trim() || 'Mein Stand', seller.trim()); location.hash = 'artikel' }
+      if (mode === 'new') { await createStand(name.trim() || 'Mein Stand', seller.trim(), undefined, open); location.hash = 'artikel' }
       else { await joinStand(code, seller.trim()); location.hash = 'kasse' }
     } catch (x) { setErr((x as Error).message) } finally { setBusy(false) }
   }
@@ -30,6 +31,7 @@ export function Start() {
           {mode === 'new' ? <Field label="Name des Standes"><input value={name} onChange={e => setName(e.target.value)} placeholder="Mein Stand" maxLength={40} /></Field>
             : <Field label="Stand-Code" hint={cloud ? 'Der Schlüssel zum Stand. Er steht auf jedem Gerät des Standes unter „Stand“.' : 'Geht, sobald die Cloud eingerichtet ist.'}><input className="code" value={code} onChange={e => setCode(cleanCode(e.target.value))} placeholder="XXXXX-XXXXX" autoCapitalize="characters" autoComplete="off" /></Field>}
           <Field label="Dein Name" hint="Nur zur Info, wer verkauft hat. Kann leer bleiben."><input value={seller} onChange={e => setSeller(e.target.value)} maxLength={30} autoComplete="given-name" /></Field>
+          {mode === 'new' && <OpenDays value={open} onChange={setOpen} />}
           {err && <p className="err" role="alert">{err}</p>}
           <button className="btn main" disabled={busy || (mode === 'join' && code.length !== 11)}>{busy ? 'Moment …' : mode === 'new' ? 'Stand eröffnen' : 'Beitreten'}</button>
         </form>
