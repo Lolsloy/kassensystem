@@ -1,0 +1,38 @@
+// Test-Cloud ohne Supabase: echtes Postgres (PGlite) mit supabase/setup.sql.
+// Start: npm run cloud, dann npm run dev:cloud
+import { createServer } from 'node:http'
+import { readFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
+import { PGlite } from '@electric-sql/pglite'
+
+const FN = { kasse_create: ['p_id', 'p_code'], kasse_pull: ['p_code', 'p_since'], kasse_push: ['p_code', 'p_rows'], kasse_change_code: ['p_old', 'p_new'] }
+
+export async function startCloud(port = 0) {
+  const db = new PGlite()
+  await db.exec('create role anon; create role authenticated;')
+  const sql = readFileSync(new URL('../supabase/setup.sql', import.meta.url), 'utf8')
+  await db.exec(sql)
+  await db.exec(sql) // muss wiederholbar sein
+  await db.exec('set role anon')
+  const server = createServer(async (req, res) => {
+    res.setHeader('access-control-allow-origin', '*')
+    res.setHeader('access-control-allow-headers', '*')
+    if (req.method === 'OPTIONS') return res.end()
+    let body = ''
+    for await (const c of req) body += c
+    const name = req.url.split('/').pop()
+    res.setHeader('content-type', 'application/json')
+    try {
+      const args = JSON.parse(body || '{}')
+      const keys = FN[name].filter(k => k in args)
+      const r = await db.query(`select public.${name}(${keys.map((k, i) => `${k} => $${i + 1}`).join(', ')}) as r`, keys.map(k => args[k]))
+      res.end(JSON.stringify(r.rows[0].r || null))
+    } catch (e) {
+      res.statusCode = 400
+      res.end(JSON.stringify({ message: e.message, code: 'P0001' }))
+    }
+  })
+  await new Promise(r => server.listen(port, '127.0.0.1', r))
+  return { db, url: `http://127.0.0.1:${server.address().port}`, stop: async () => { server.close(); await db.close() } }
+}
+if (import.meta.url === pathToFileURL(process.argv[1]).href) console.log('Test-Cloud läuft:', (await startCloud(54399)).url)

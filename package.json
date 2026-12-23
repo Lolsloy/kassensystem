@@ -1,0 +1,38 @@
+{
+  "name": "kassensystem",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "vitest run",
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "icons": "node scripts/icons.mjs",
+    "cloud": "node scripts/local-cloud.mjs",
+    "dev:cloud": "vite --mode localcloud --port 5174 --host 127.0.0.1"
+  },
+  "description": "",
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
+    "@fontsource-variable/onest": "^5.3.2",
+    "@fontsource-variable/spline-sans-mono": "^5.3.1",
+    "@supabase/supabase-js": "^2.121.0",
+    "lucide-react": "^1.95.0",
+    "motion": "^15.0.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@iconify-json/fluent-emoji": "^1.2.7",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^3.2.7"
+  },
+  "private": true,
+  "type": "module"
+}

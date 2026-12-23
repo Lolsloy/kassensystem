@@ -1,0 +1,90 @@
+-- Kassensystem: einmal im SQL-Editor von Supabase ausführen (mehrfach ausführen schadet nicht).
+--
+-- Zugang läuft nur über den Stand-Code. Die Tabellen selbst sind für alle gesperrt;
+-- lesen und schreiben geht ausschließlich über die Funktionen unten, die den Code prüfen.
+-- Gespeichert wird nur der Hash des Codes.
+
+create table if not exists public.kasse_stands (
+  id uuid primary key,
+  code_hash text not null unique,
+  rev bigint not null default 0,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.kasse_rows (
+  stand_id uuid not null references public.kasse_stands(id) on delete cascade,
+  id uuid not null,
+  kind text not null check (kind in ('settings','category','item','move','sale','person','debt','expense')),
+  data jsonb not null check (length(data::text) < 400000),
+  deleted boolean not null default false,
+  rev bigint not null,
+  updated_at timestamptz not null default now(),
+  primary key (stand_id, id)
+);
+create index if not exists kasse_rows_rev on public.kasse_rows (stand_id, rev);
+
+alter table public.kasse_stands enable row level security;
+alter table public.kasse_rows enable row level security;
+revoke all on public.kasse_stands, public.kasse_rows from anon, authenticated;
+
+create or replace function public.kasse_hash(p_code text) returns text
+language sql immutable set search_path = '' as $$
+  select encode(sha256(convert_to(upper(regexp_replace(p_code, '[^A-Za-z0-9]', '', 'g')), 'utf8')), 'hex')
+$$;
+
+create or replace function public.kasse_create(p_id uuid, p_code text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if length(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g')) < 10 then
+    raise exception 'code_too_short';
+  end if;
+  insert into public.kasse_stands (id, code_hash) values (p_id, public.kasse_hash(p_code)) on conflict (id) do nothing;
+  if not exists (select 1 from public.kasse_stands where id = p_id and code_hash = public.kasse_hash(p_code)) then
+    raise exception 'bad_code';
+  end if;
+end $$;
+
+create or replace function public.kasse_pull(p_code text, p_since bigint default 0) returns jsonb
+language plpgsql security definer stable set search_path = '' as $$
+declare v_stand uuid; v_rows jsonb; v_n int;
+begin
+  select id into v_stand from public.kasse_stands where code_hash = public.kasse_hash(p_code);
+  if v_stand is null then raise exception 'bad_code'; end if;
+  select coalesce(jsonb_agg(to_jsonb(r) order by r.rev), '[]'), count(*) into v_rows, v_n from (
+    select id, kind, data, deleted, rev from public.kasse_rows
+    where stand_id = v_stand and rev > p_since order by rev limit 400
+  ) r;
+  return jsonb_build_object('stand', v_stand, 'rows', v_rows, 'more', v_n = 400);
+end $$;
+
+-- Der Zähler rev wird pro Stand unter Sperre vergeben: so verpasst kein Gerät eine Änderung.
+create or replace function public.kasse_push(p_code text, p_rows jsonb) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v_stand uuid; v_rev bigint; v_n int;
+begin
+  select id, rev into v_stand, v_rev from public.kasse_stands where code_hash = public.kasse_hash(p_code) for update;
+  if v_stand is null then raise exception 'bad_code'; end if;
+  v_n := jsonb_array_length(p_rows);
+  if v_n > 200 then raise exception 'too_many_rows'; end if;
+  insert into public.kasse_rows as k (stand_id, id, kind, data, deleted, rev)
+  select v_stand, (e.r->>'id')::uuid, e.r->>'kind', e.r->'data', coalesce((e.r->>'deleted')::boolean, false), v_rev + e.n
+  from jsonb_array_elements(p_rows) with ordinality as e(r, n)
+  on conflict (stand_id, id) do update
+    set kind = excluded.kind, data = excluded.data, deleted = excluded.deleted, rev = excluded.rev, updated_at = now();
+  update public.kasse_stands set rev = v_rev + v_n where id = v_stand;
+end $$;
+
+create or replace function public.kasse_change_code(p_old text, p_new text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if length(regexp_replace(coalesce(p_new, ''), '[^A-Za-z0-9]', '', 'g')) < 10 then
+    raise exception 'code_too_short';
+  end if;
+  update public.kasse_stands set code_hash = public.kasse_hash(p_new) where code_hash = public.kasse_hash(p_old);
+  if not found then raise exception 'bad_code'; end if;
+end $$;
+
+revoke execute on function public.kasse_hash(text), public.kasse_create(uuid, text), public.kasse_pull(text, bigint),
+  public.kasse_push(text, jsonb), public.kasse_change_code(text, text) from public, anon, authenticated;
+grant execute on function public.kasse_create(uuid, text), public.kasse_pull(text, bigint),
+  public.kasse_push(text, jsonb), public.kasse_change_code(text, text) to anon, authenticated;

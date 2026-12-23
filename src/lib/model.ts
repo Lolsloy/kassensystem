@@ -1,0 +1,54 @@
+import type { Category, Debt, Expense, Item, Move, Person, Row, Sale, Settings, With } from './types'
+
+export interface Model {
+  settings: Settings
+  categories: With<Category>[]
+  items: With<Item>[]
+  /** auch gelöschte Artikel, damit alte Verkäufe ihr Bild behalten */
+  itemById: Map<string, With<Item>>
+  sales: With<Sale>[] // neueste zuerst, Stornos inklusive
+  valid: With<Sale>[] // ohne Stornos
+  people: With<Person>[]
+  debts: With<Debt>[]
+  expenses: With<Expense>[]
+  moves: With<Move>[]
+  stock: Map<string, number>
+  balance: Map<string, number>
+}
+
+/** Bestand und Schulden werden nie direkt gespeichert, sondern aus den Buchungen berechnet.
+ *  So stimmen sie auch dann, wenn zwei Geräte gleichzeitig verkaufen. */
+export function derive(all: Iterable<Row>): Model {
+  const m: Model = {
+    settings: { name: 'Mein Stand', currency: 'EUR', goal: 0, horizon: 3 },
+    categories: [], items: [], itemById: new Map(), sales: [], valid: [], people: [], debts: [], expenses: [], moves: [],
+    stock: new Map(), balance: new Map(),
+  }
+  for (const r of all) {
+    const v = { ...r.data, id: r.id }
+    if (r.kind === 'item') m.itemById.set(r.id, v)
+    if (r.deleted) continue
+    if (r.kind === 'settings') m.settings = { ...m.settings, ...r.data }
+    else if (r.kind === 'category') m.categories.push(v)
+    else if (r.kind === 'item') m.items.push(v)
+    else if (r.kind === 'sale') m.sales.push(v)
+    else if (r.kind === 'person') m.people.push(v)
+    else if (r.kind === 'debt') m.debts.push(v)
+    else if (r.kind === 'expense') m.expenses.push(v)
+    else if (r.kind === 'move') m.moves.push(v)
+  }
+  m.categories.sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'de'))
+  m.items.sort((a, b) => a.name.localeCompare(b.name, 'de'))
+  m.people.sort((a, b) => a.name.localeCompare(b.name, 'de'))
+  const byTime = (a: { ts: number }, b: { ts: number }) => b.ts - a.ts
+  m.sales.sort(byTime); m.debts.sort(byTime); m.expenses.sort(byTime); m.moves.sort(byTime)
+  m.valid = m.sales.filter(s => !s.void)
+  const bump = (map: Map<string, number>, k: string, n: number) => map.set(k, (map.get(k) ?? 0) + n)
+  m.moves.forEach(x => bump(m.stock, x.itemId, x.qty))
+  for (const s of m.valid) {
+    s.lines.forEach(l => bump(m.stock, l.itemId, -l.qty))
+    if (s.pay === 'tab' && s.personId) bump(m.balance, s.personId, s.total)
+  }
+  m.debts.forEach(d => bump(m.balance, d.personId, d.amount))
+  return m
+}
