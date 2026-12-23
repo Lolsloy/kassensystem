@@ -329,3 +329,17 @@ th:first-child, td:first-child { text-align: left; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important; } }
 @media (min-width: 821px) { main:has(> .banner) .till aside { height: calc(100dvh - 40px); } }
 @media (max-width: 599px) { .flap { padding-inline: 2px; font-size: 12.5px; letter-spacing: -.01em; } }
+
+/* Tour */
+.tour { position: fixed; inset: 0; z-index: 60; overflow: hidden; }
+.tour-light { position: absolute; border-radius: 22px; box-shadow: 0 0 0 200vmax #061715b8; }
+.tour-light i { position: absolute; inset: 0; border-radius: inherit; border: 3px solid var(--sun); animation: tour-pulse 1.6s ease-out infinite; }
+@keyframes tour-pulse { from { box-shadow: 0 0 0 0 #ffc83d99; } to { box-shadow: 0 0 0 18px #ffc83d00; } }
+.tour-card { position: absolute; background: var(--card); border-radius: 24px; padding: 20px 22px; display: grid; gap: 16px; box-shadow: 0 16px 50px #0007; }
+.tour-card h2 { font-size: 23px; margin: 8px 0 6px; }
+.tour-pic { width: fit-content; }
+.tour-bar { display: flex; gap: 6px; }
+.tour-bar i { height: 8px; border-radius: 4px; background: var(--good); }
+.tour-card .actions { flex-wrap: nowrap; }
+.tour-card .actions .btn { flex: 0 1 auto; padding: 0 14px; }
+.tour-card .skip { margin-right: auto; border-color: transparent; padding-left: 0; }

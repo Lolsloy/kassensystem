@@ -10,6 +10,7 @@ import { Stand } from './pages/Stand'
 import { Start } from './pages/Start'
 import { Statistik } from './pages/Statistik'
 import { toast, Toasts } from './ui/base'
+import { Tour } from './ui/Tour'
 
 const PAGES = [
   ['kasse', 'Kasse', ShoppingBasket, Kasse], ['artikel', 'Artikel', Package, Artikel], ['statistik', 'Statistik', BarChart3, Statistik],
@@ -49,6 +50,7 @@ export function App() {
           </motion.main>
         </AnimatePresence>
       </div>}
+      {meta && <Tour key={meta.standId} />}
       <Toasts />
     </MotionConfig>
   )

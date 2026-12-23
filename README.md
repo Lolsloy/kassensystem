@@ -7,6 +7,7 @@ Kasse für einen Verkaufsstand: kassieren, Vorräte, Statistik und Schulden. Lä
 - **Einkaufszettel**: lernt aus jedem Verkaufstag, was wann leer ist und wie viel du brauchst
 - **Statistik**: Plus, Umsatz, Renner, Verlauf, Ausgaben, Storno, Export für Excel
 - **Schulden**: Person suchen, Schulden erhöhen oder Zahlung eintragen
+- **Tour**: führt beim ersten Öffnen durch alle Bereiche, Texte in `src/ui/Tour.tsx`
 - **Mehrere Geräte**: Helfer treten mit dem Stand-Code bei
 
 ## Starten

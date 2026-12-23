@@ -1,4 +1,4 @@
-import { Copy, Download, KeyRound, LogOut } from 'lucide-react'
+import { Copy, Download, Compass, KeyRound, LogOut } from 'lucide-react'
 import { useState } from 'react'
 import { cleanCode } from '../lib/code'
 import { centsToInput, parseMoney } from '../lib/format'
@@ -6,6 +6,7 @@ import { changeCode, cloud, enterNewCode, exportBackup, leave, patch, setMeta, u
 import { applyTheme, getTheme, type Theme } from '../lib/theme'
 import { setCart } from '../lib/cart'
 import { Field, Modal, Seg, toast } from '../ui/base'
+import { startTour } from '../ui/Tour'
 
 export function Stand() {
   const { model: m, meta, sync, pending } = useKasse()
@@ -39,7 +40,7 @@ export function Stand() {
       <section className="card"><h2>Dieses Gerät</h2>
         <Field label="Dein Name" hint="Steht bei den Verkäufen dabei."><input value={seller} maxLength={30} onChange={e => setSeller(e.target.value)} onBlur={() => setMeta({ seller: seller.trim() })} /></Field>
         <div className="field"><span>Aussehen</span><Seg label="Aussehen" value={theme} onChange={t => { setTheme(t); applyTheme(t) }} options={[['auto', 'Wie das Gerät'], ['light', 'Hell'], ['dark', 'Dunkel']]} /></div>
-        <div className="actions"><button className="btn" onClick={save}><Download size={18} />Sicherung speichern</button><button className="btn danger" onClick={() => setAsk('leave')}><LogOut size={18} />{meta!.demo ? 'Beispiel beenden' : 'Stand verlassen'}</button></div>
+        <div className="actions"><button className="btn" onClick={startTour}><Compass size={18} />Tour starten</button><button className="btn" onClick={save}><Download size={18} />Sicherung speichern</button><button className="btn danger" onClick={() => setAsk('leave')}><LogOut size={18} />{meta!.demo ? 'Beispiel beenden' : 'Stand verlassen'}</button></div>
       </section>
       <Modal open={ask === 'leave'} onClose={() => setAsk(null)} title={meta!.demo ? 'Beispiel beenden?' : 'Stand verlassen?'}>
         <p>{meta!.demo ? 'Die erfundenen Daten werden gelöscht. Danach kannst du deinen eigenen Stand eröffnen.' : only ? 'Auf diesem Gerät liegen Daten, die nirgendwo sonst gespeichert sind. Sie werden endgültig gelöscht. Speichere vorher eine Sicherung.' : 'Die Daten bleiben in der Cloud. Mit dem Stand-Code kommst du wieder hinein, also schreib ihn dir auf.'}</p>
