@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowDownLeft, ArrowUpRight, Pencil, Search, Trash2, UserPlus, X } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, Pencil, Plus, Search, Trash2, UserPlus, X } from 'lucide-react'
 import { useState } from 'react'
 import { date, matches, money, parseMoney, same } from '../lib/format'
 import { add, patch, remove, useKasse } from '../lib/store'
@@ -8,7 +8,7 @@ import { Count, Empty, Field, Modal, Pic, Seg, toast } from '../ui/base'
 export function Schulden() {
   const { model: m } = useKasse()
   const [only, setOnly] = useState<'all' | 'owe' | 'credit'>('all')
-  const [q, setQ] = useState(''), [open, setOpen] = useState<string | null>(null)
+  const [q, setQ] = useState(''), [open, setOpen] = useState<string | null>(null), [give, setGive] = useState(false)
   const bal = (id: string) => m.balance.get(id) ?? 0
   const list = m.people.filter(p => matches(p.name + ' ' + (p.note ?? ''), q)).filter(p => only === 'all' || (only === 'owe' ? bal(p.id) > 0 : bal(p.id) < 0)).sort((a, b) => bal(b.id) - bal(a.id))
   const total = m.people.reduce((a, p) => a + Math.max(0, bal(p.id)), 0), credit = m.people.reduce((a, p) => a + Math.max(0, -bal(p.id)), 0)
@@ -19,7 +19,7 @@ export function Schulden() {
   const person = m.people.find(p => p.id === open)
   return (
     <div className="page narrow">
-      <h1>Konten</h1>
+      <div className="bar"><h1>Konten</h1><button className="btn main plus" onClick={() => setGive(true)}><Plus size={20} />Guthaben</button></div>
       <section className="debt-hero"><div><span>Schulden bei dir</span><strong><Count value={total} format={money} /></strong><p>{owing === 1 ? 'von 1 Person' : `von ${owing} Personen`}</p></div><div className="credit"><span>Guthaben</span><strong><Count value={credit} format={money} /></strong><p>{having === 1 ? 'von 1 Person' : `von ${having} Personen`}</p></div></section>
       <form className="search tall" onSubmit={e => { e.preventDefault(); if (isNew && !list.length) create(); else if (list.length === 1) setOpen(list[0].id) }}>
         <Search size={20} /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Name suchen oder neu eintippen" aria-label="Person suchen" />{q && <button type="button" aria-label="Suche löschen" onClick={() => setQ('')}><X size={18} /></button>}
@@ -34,8 +34,32 @@ export function Schulden() {
             <strong className={bal(p.id) > 0 ? 'owe' : bal(p.id) < 0 ? 'paid' : ''}>{money(Math.abs(bal(p.id)))}</strong>
           </button></motion.li>)}</AnimatePresence></ul>}
       <Modal open={!!person} onClose={() => setOpen(null)} title={person?.name ?? ''}>{person && <PersonView id={person.id} onDone={() => setOpen(null)} />}</Modal>
+      <Modal open={give} onClose={() => setGive(false)} title="Guthaben eintragen"><GiveForm onDone={() => setGive(false)} /></Modal>
     </div>
   )
+}
+
+const stateOf = (n: number) => (n > 0 ? `${money(n)} Schulden` : n < 0 ? `${money(-n)} Guthaben` : 'ausgeglichen')
+/** Name hat diesen Betrag gegeben. Gibt es die Person schon, kommt es auf ihr Konto. */
+function GiveForm({ onDone }: { onDone: () => void }) {
+  const { model: m } = useKasse()
+  const [name, setName] = useState(''), [v, setV] = useState(''), [note, setNote] = useState('')
+  const c = parseMoney(v), who = m.people.find(p => same(p.name, name)), bal = who ? m.balance.get(who.id) ?? 0 : 0
+  const hints = who ? [] : m.people.filter(p => matches(p.name, name)).slice(0, 6), ok = !!name.trim() && c !== null && c > 0
+  return <form onSubmit={e => {
+    e.preventDefault(); if (!ok) return
+    const personId = who?.id ?? add('person', { name: name.trim() })
+    const d = add('debt', { personId, amount: -c, ts: Date.now(), ...(note.trim() ? { note: note.trim() } : {}) })
+    toast(`${who?.name ?? name.trim()} hat ${money(c)} gegeben`, { undo: () => remove(d, ...(who ? [] : [personId])) }); onDone()
+  }}>
+    <Field label="Wer hat bezahlt?"><input autoFocus value={name} onChange={e => setName(e.target.value)} maxLength={40} placeholder="Name" autoComplete="off" /></Field>
+    {hints.length > 0 && <div className="chips">{hints.map(p => <button type="button" key={p.id} onClick={() => setName(p.name)}>{p.name}</button>)}</div>}
+    <Field label="Wie viel?"><input inputMode="decimal" value={v} onChange={e => setV(e.target.value)} placeholder="0,00" /></Field>
+    <div className="chips">{[500, 1000, 2000, 5000].map(x => <button type="button" key={x} aria-pressed={c === x} onClick={() => setV(String(x / 100))}>{money(x, true)}</button>)}</div>
+    <Field label="Notiz" hint="Kann leer bleiben."><input value={note} onChange={e => setNote(e.target.value)} maxLength={60} placeholder="z. B. bar" /></Field>
+    {ok && <p className="muted">{who ? `${who.name}: jetzt ${stateOf(bal)}, danach ${stateOf(bal - c)}` : `${name.trim()} ist neu und bekommt ${money(c)} Guthaben.`}</p>}
+    <button className="btn main big" disabled={!ok}>Eintragen</button>
+  </form>
 }
 
 function PersonView({ id, onDone }: { id: string; onDone: () => void }) {

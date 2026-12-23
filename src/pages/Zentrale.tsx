@@ -1,10 +1,11 @@
 import { motion } from 'motion/react'
-import { ArrowLeft, Copy, Download, Eye, EyeOff, KeyRound, LogOut, Plus, Settings2, Store, Trash2, Unlink } from 'lucide-react'
+import { ArrowLeft, Copy, Download, Eye, EyeOff, History, KeyRound, LogOut, Plus, Settings2, Store, Trash2, Unlink } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { cleanCode } from '../lib/code'
 import { setCart } from '../lib/cart'
-import { matches, money, num, setCurrency, time } from '../lib/format'
-import { addStall, align, closeHq, createStall, deleteStall, merge, openHq, refresh, removeStall, renewHqCode, renewStallCode, setPerson, stallBackup, useHq, type Stall } from '../lib/hq'
+import { matches, date, money, num, setCurrency, time } from '../lib/format'
+import type { Backup } from '../lib/cloud'
+import { addStall, align, backupNow, closeHq, createStall, deleteStall, listBackups, merge, openHq, refresh, removeStall, renewHqCode, renewStallCode, restoreBackup, setPerson, stallBackup, useHq, type Stall } from '../lib/hq'
 import { topItems, totals, shopping } from '../lib/stats'
 import { joinStand, useKasse } from '../lib/store'
 import { Empty, Field, Modal, Pic, Seg, toast } from '../ui/base'
@@ -96,7 +97,8 @@ function Compare({ stalls, r, onManage, onPick }: { stalls: Stall[]; r: Range; o
 function Stocks({ stalls }: { stalls: Stall[] }) {
   const low = stalls.flatMap(s => { const x = shopping(s.model); return [...x.out, ...x.soon].map(b => ({ f: b.f, s })) })
   low.sort((a, b) => a.f.daysLeft - b.f.daysLeft)
-  return <section className="card"><div className="card-head"><h2>Einkaufen</h2>{low.length > 0 && <button className="btn" onClick={() => copyText(stalls.map(s => shoppingText(s.model)).join('\n\n'), 'Einkaufsliste kopiert')}><Copy size={18} />Liste kopieren</button>}</div>{low.length ? <ul className="rows tallrows">{low.map(({ f, s }) => <li key={f.item.id}><Pic look={f.item} name={f.item.name} size={38} /><div className="grow"><b>{f.item.name}</b>{stalls.length > 1 && <small>{s.name}</small>}<small className={'lvl ' + f.level}>{lasts(f)}</small></div>{f.buy > 0 && <strong className="need">{f.buy}<small>kaufen</small></strong>}</li>)}</ul> : <p className="muted">Überall ist genug da.</p>}</section>
+  const own = stalls.flatMap(s => s.model.wants.filter(w => !w.done).map(w => ({ w, s })))
+  return <section className="card"><div className="card-head"><h2>Einkaufen</h2>{low.length + own.length > 0 && <button className="btn" onClick={() => copyText(stalls.map(s => shoppingText(s.model)).join('\n\n'), 'Einkaufsliste kopiert')}><Copy size={18} />Liste kopieren</button>}</div>{low.length + own.length ? <ul className="rows tallrows">{low.map(({ f, s }) => <li key={f.item.id}><Pic look={f.item} name={f.item.name} size={38} /><div className="grow"><b>{f.item.name}</b>{stalls.length > 1 && <small>{s.name}</small>}<small className={'lvl ' + f.level}>{lasts(f)}</small></div>{f.buy > 0 && <strong className="need">{f.buy}<small>kaufen</small></strong>}</li>)}{own.map(({ w, s }) => <li key={w.id}><Pic name={w.name} size={38} /><div className="grow"><b>{w.name}</b><small>{[stalls.length > 1 && s.name, w.qty, 'selbst eingetragen'].filter(Boolean).join(', ')}</small></div></li>)}</ul> : <p className="muted">Überall ist genug da.</p>}</section>
 }
 
 function Matrix({ stalls, r }: { stalls: Stall[]; r: Range }) {
@@ -146,15 +148,15 @@ function AddStall({ stalls, onDone }: { stalls: Stall[]; onDone: () => void }) {
 }
 
 function Manage({ s, onDone }: { s: Stall; onDone: () => void }) {
-  const { meta, pending } = useKasse()
-  const [ask, setAsk] = useState<'code' | 'out' | 'del' | null>(null), [typed, setTyped] = useState(''), [busy, setBusy] = useState(false)
+  const { meta, pending } = useKasse(), hq = useHq()
+  const [ask, setAsk] = useState<'code' | 'out' | 'del' | 'back' | null>(null), [typed, setTyped] = useState(''), [busy, setBusy] = useState(false)
   const run = (p: Promise<unknown>, ok: string, then?: () => void) => { setBusy(true); p.then(() => { toast(ok); setAsk(null); then?.() }, bad).finally(() => setBusy(false)) }
   const here = meta?.standId === s.id
   const save = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([stallBackup(s)], { type: 'application/json' })); a.download = `kasse-sicherung-${s.code}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000) }
   const open = () => {
     if (here) { location.hash = 'kasse'; return }
     if (meta && !meta.demo && (pending > 0 || !meta.registered)) return bad(new Error('Auf diesem Gerät warten noch Verkäufe auf den Abgleich. Geh kurz online und versuch es dann noch mal.'))
-    run(joinStand(s.code, meta?.seller ?? ''), `${s.name} ist geöffnet`, () => { setCart([]); location.hash = 'kasse' })
+    run(joinStand(s.code, meta?.seller || hq.name), `${s.name} ist geöffnet`, () => { setCart([]); location.hash = 'kasse' })
   }
   return <>
     <p>Mit diesem Code kommen deine Leute an diesem Stand hinein.</p>
@@ -166,9 +168,24 @@ function Manage({ s, onDone }: { s: Stall; onDone: () => void }) {
         <button type="button" className="btn" onClick={save}><Download size={18} />Vorher Sicherung speichern</button>
         <Field label={`Zum Löschen den Code ${s.code} eintippen`}><input className="code" value={typed} onChange={e => setTyped(cleanCode(e.target.value))} autoComplete="off" autoCapitalize="characters" /></Field>
         <div className="actions"><button type="button" className="btn" onClick={() => setAsk(null)}>Abbrechen</button><button className="btn danger" disabled={busy || typed !== s.code}>Endgültig löschen</button></div></form>
+      : ask === 'back' ? <Backups s={s} onBack={() => setAsk(null)} />
       : ask === 'out' ? <div className="balance"><p>Der Stand läuft normal weiter, du siehst ihn hier nur nicht mehr. Schreib dir vorher den Code auf, damit du ihn wieder dazuholen kannst.</p><div className="actions"><button className="btn" onClick={() => setAsk(null)}>Abbrechen</button><button className="btn danger" disabled={busy} onClick={() => run(removeStall(s.id), 'Aus der Zentrale entfernt', onDone)}>Entfernen</button></div></div>
-      : <div className="actions"><button className="btn quiet" onClick={() => setAsk('code')}><KeyRound size={18} />Neuer Code</button><button className="btn danger" onClick={() => setAsk('out')}><Unlink size={18} />Aus Zentrale entfernen</button><button className="btn danger" onClick={() => { setTyped(''); setAsk('del') }}><Trash2 size={18} />Stand löschen</button></div>}
+      : <div className="actions"><button className="btn quiet" onClick={() => setAsk('back')}><History size={18} />Sicherungen</button><button className="btn quiet" onClick={() => setAsk('code')}><KeyRound size={18} />Neuer Code</button><button className="btn danger" onClick={() => setAsk('out')}><Unlink size={18} />Aus Zentrale entfernen</button><button className="btn danger" onClick={() => { setTyped(''); setAsk('del') }}><Trash2 size={18} />Stand löschen</button></div>}
   </>
+}
+
+/** Die automatischen Sicherungen in der Datenbank, zweimal am Tag. */
+function Backups({ s, onBack }: { s: Stall; onBack: () => void }) {
+  const [list, setList] = useState<Backup[] | null>(null), [ask, setAsk] = useState<Backup | null>(null), [busy, setBusy] = useState(false)
+  const load = () => listBackups(s.id).then(setList)
+  useEffect(() => { load().catch(e => { bad(e); onBack() }) }, [])
+  const run = (p: Promise<unknown>, ok: string) => { setBusy(true); p.then(load).then(() => { setAsk(null); toast(ok) }).catch(bad).finally(() => setBusy(false)) }
+  const at = (b: Backup) => { const t = Date.parse(b.at); return `${date(t)}, ${time(t)} Uhr` }
+  return ask ? <div className="balance owe"><p><b>{s.name} auf {at(ask)} zurücksetzen?</b> Alles, was danach verkauft oder geändert wurde, verschwindet auf allen Geräten. Der jetzige Zustand wird vorher gesichert, du kannst also wieder zurück.</p>
+      <div className="actions"><button className="btn" disabled={busy} onClick={() => setAsk(null)}>Abbrechen</button><button className="btn danger" disabled={busy} onClick={() => run(restoreBackup(s.id, ask.id), 'Die Sicherung ist zurückgeholt')}>{busy ? 'Moment …' : 'Zurückholen'}</button></div></div>
+    : <><h3>Sicherungen</h3><p className="muted small">Zweimal am Tag von selbst, wenn sich etwas geändert hat. Die letzten 10 bleiben.</p>
+      {!list ? <p className="muted">Lade …</p> : !list.length ? <p className="muted">Noch keine Sicherung.</p> : <ul className="rows tallrows">{list.map(b => <li key={b.id}><div className="grow"><b>{at(b)}</b><small>{num(b.sales)} Verkäufe, {num(b.items)} Artikel, {num(b.people)} Konten</small></div><button className="btn" disabled={busy} onClick={() => setAsk(b)}>Zurückholen</button></li>)}</ul>}
+      <div className="actions"><button className="btn quiet" onClick={onBack}>Zurück</button><button className="btn main" disabled={busy} onClick={() => run(backupNow(s.id), 'Gesichert')}>Jetzt sichern</button></div></>
 }
 
 function Boss({ code, onDone }: { code: string; onDone: () => void }) {

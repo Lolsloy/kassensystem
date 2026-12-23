@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config'
+import news from './src/news.json'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
@@ -6,6 +7,8 @@ export default defineConfig({
   base: './',
   plugins: [
     react(),
+    // Damit offene Geräte merken, dass es eine neue Version gibt. Kommt nicht in den Offline-Speicher.
+    { name: 'version', generateBundle() { this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ v: news[0].v }) }) } },
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg'],

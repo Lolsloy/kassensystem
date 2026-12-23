@@ -1,13 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { makeCloud, type Cloud } from '../src/lib/cloud'
 import { derive } from '../src/lib/model'
-import { addDays, dayStart, forecasts, dayKey, hours, openDays, paidIn, shopping, topItems, totals, why } from '../src/lib/stats'
+import { addDays, dayStart, forecasts, dayKey, hours, openDays, paidIn, sellers, shopping, topItems, totals, why } from '../src/lib/stats'
 import type { Row } from '../src/lib/types'
 // @ts-ignore reines JS-Skript
 import { startCloud } from '../scripts/local-cloud.mjs'
 vi.stubGlobal('BroadcastChannel', class { postMessage() {} })
 vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} })
 const { align, merge } = await import('../src/lib/hq')
+const { priceCart, saleLine, when } = await import('../src/lib/offers')
+const { sellerName } = await import('../src/lib/name')
 const { cleanCode } = await import('../src/lib/code')
 const { matches, parseMoney } = await import('../src/lib/format')
 
@@ -90,6 +92,44 @@ describe('Berechnung', () => {
     const h = hours(derive([item, at(-1, 10, 2), at(-1, 12, 6), at(0, 10, 2), at(0, 13, 2)]), addDays(dayStart(now), -6), addDays(dayStart(now), 1))!
     expect(h.curve.map(c => c.revenue)).toEqual([500, 0, 750, 250])
     expect(h).toMatchObject({ days: 2, best: { hour: 12 }, worst: { hour: 11 }, first: 630, last: 780 })
+  })
+  const offer = (d: object) => mk('offer', { name: 'Aktion', scope: 'all', ids: [], kind: 'percent', value: 20, from: '2026-06-20', until: '2026-06-20', ...d })
+  const T = (h: number, min = 0, day = 20) => new Date(2026, 5, day, h, min).getTime()
+  it('Aktion gilt nur in ihrem Zeitfenster, auch über Mitternacht', () => {
+    const st = (d: object, t: number) => when(offer(d).data, t).state
+    const w = { start: '16:00', end: '18:00' }
+    expect([T(15, 59), T(16), T(17, 59), T(18)].map(t => st(w, t))).toEqual(['soon', 'on', 'on', 'over'])
+    expect(st({ ...w, off: true }, T(17))).toBe('off')
+    const two = { ...w, until: '2026-06-21' }
+    expect([T(19), T(17, 0, 21), T(18, 0, 21)].map(t => st(two, t))).toEqual(['soon', 'on', 'over'])
+    const night = { start: '22:00', end: '02:00' }
+    expect([T(1), T(23), T(1, 30, 21), T(2, 0, 21)].map(t => st(night, t))).toEqual(['soon', 'on', 'on', 'over'])
+    expect([T(0), T(23, 59), T(0, 0, 21)].map(t => st({}, t))).toEqual(['on', 'on', 'over'])
+  })
+  it('Preise: günstigste Aktion, eigener Rabatt, neuer Bonpreis, auf den Cent verteilt', () => {
+    const tea = mk('item', { name: 'Tee', categoryId: 'heiss', price: 100, cost: 20, track: false })
+    const lines = [{ key: 'a', itemId: cola, qty: 3 }, { key: 'b', itemId: tea.id, qty: 1 }, { key: 'c', itemId: '', qty: 1, name: 'Tüte', price: 33 }]
+    const m = derive([item, tea, offer({}), offer({ name: 'Cola-Stunde', scope: 'item', ids: [cola], kind: 'price', value: 100 }), offer({ kind: 'price', value: 900 })])
+    const a = priceCart(m, { lines, cut: null }, now)
+    expect(a.lines.map(l => [l.unit, l.off, l.offer])).toEqual([[100, 450, 'Cola-Stunde'], [80, 20, 'Aktion'], [33, 0, undefined]])
+    expect([a.sub, a.total]).toEqual([413, 413])
+    for (const value of [0, 1, 200, 399, 412]) {
+      const b = priceCart(m, { lines, cut: { kind: 'price', value, base: 413 } }, now), L = b.lines.map(saleLine)
+      expect(L.reduce((x, l) => x + l.price * l.qty - (l.off ?? 0), 0)).toBe(value)
+      expect(b.total).toBe(value)
+      const t = topItems(derive([mk('sale', { ts: now, lines: L, total: b.total, pay: 'cash' })]), 0, now + 1)
+      expect(t.reduce((x, l) => x + l.revenue, 0)).toBe(value)
+    }
+    expect(priceCart(m, { lines, cut: { kind: 'percent', value: 10 } }, now)).toMatchObject({ total: 372, off: 41 })
+    // Bon hat sich geändert: der feste Preis gilt nicht mehr
+    expect(priceCart(m, { lines: lines.slice(1), cut: { kind: 'price', value: 200, base: 413 } }, now)).toMatchObject({ total: 113, off: 0, stale: true })
+    const own = priceCart(m, { lines: [{ ...lines[0], cut: { kind: 'price', value: 50 } }], cut: null }, now)
+    expect(own).toMatchObject({ total: 150 }); expect(own.lines[0].offer).toBeUndefined()
+  })
+  it('Verkäufer bleiben dieselben, egal wie sie ihren Namen schreiben', () => {
+    const m = derive([item, sale(0, 1, { seller: 'Ahmed' }), sale(0, 2, { seller: 'ahmed ' }), sale(0, 3, { seller: 'Lukas' })])
+    expect(sellers(m, 0, now + 1).map(x => [x.name.toLowerCase(), x.count, x.items])).toEqual(expect.arrayContaining([['ahmed', 2, [['Cola', 3]]], ['lukas', 1, [['Cola', 3]]]]))
+    expect([sellerName(m, ' LUKAS '), sellerName(m, 'Lukas  K')]).toEqual(['Lukas', 'Lukas K'])
   })
   it('liest Geldbeträge und sucht tolerant', () => {
     expect(['2,50', '2.5', '1.234,5', '1.234', '7', 'x'].map(parseMoney)).toEqual([250, 250, 123450, 123400, 700, null])
@@ -187,6 +227,27 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     expect((await a.pull('FFFFF-FFFFF', 0)).rows.length).toBe(2)
     // Icon zeichnen: zählen darf nur die Edge Function
     await expect(c.db.query(`select public.kasse_icon_use('FFFFF-FFFFF')`)).rejects.toThrow('permission denied')
+    // Sicherungen: Zurückholen bringt Geändertes, Gelöschtes und Neues auf den alten Stand, und die Geräte bekommen es
+    const F = 'FFFFF-FFFFF', p1 = mk('person', { name: 'Eva' }), want = mk('want', { name: 'Ketchup', ts: 1 })
+    await a.push(F, [p1, want, mk('offer', { name: 'x' })])
+    await own('select public.kasse_backup_all()'); await own('select public.kasse_backup_all()')
+    const [b1, ...rest] = await a.hqBackups(H, s1)
+    expect(rest).toEqual([]); expect(b1).toMatchObject({ people: 1 })
+    const before = (await a.pull(F, 0)).rows, rev = before.at(-1)!.rev, late = sale(0, 1)
+    await a.push(F, [{ ...p1, data: { name: 'Falsch' } }, { ...want, deleted: true }, late])
+    await expect(a.hqRestore(X, s1, b1.id)).rejects.toThrow('not_yours')
+    await expect(a.hqBackups(X, s1)).rejects.toThrow('not_yours')
+    await a.hqRestore(H, s1, b1.id)
+    const changed = (await a.pull(F, rev + 3)).rows
+    expect(changed).toHaveLength(3)
+    expect(changed.find(r => r.id === late.id)!.deleted).toBe(true)
+    const strip = (rows: any[]) => rows.filter(r => !r.deleted).map(({ rev: _, ...r }) => r).sort((x, y) => (x.id < y.id ? -1 : 1))
+    expect(strip((await a.pull(F, 0)).rows)).toEqual(strip(before))
+    expect(await a.hqBackups(H, s1)).toHaveLength(2) // vorher gesichert
+    for (let i = 0; i < 12; i++) { await a.push(F, [p1]); await a.hqBackupNow(H, s1) }
+    expect(await a.hqBackups(H, s1)).toHaveLength(10)
+    await expect(c.db.query('select * from public.kasse_backups')).rejects.toThrow('permission denied')
+    await expect(c.db.query('select public.kasse_backup_all()')).rejects.toThrow('permission denied')
     await a.hqChangeCode(H, 'JJJJJ-JJJJJ-JJJJJ')
     await expect(a.hqList(H)).rejects.toThrow('bad_hq')
     await expect(c.db.query('select * from public.kasse_hq_stands')).rejects.toThrow('permission denied')

@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { cleanCode } from '../lib/code'
 import { centsToInput, parseMoney } from '../lib/format'
 import { changeCode, cloud, enterNewCode, exportBackup, leave, patch, setMeta, useKasse } from '../lib/store'
-import { useHq } from '../lib/hq'
+import { closeHq, useHq } from '../lib/hq'
+import { sellerName } from '../lib/name'
 import { applyTheme, getTheme, type Theme } from '../lib/theme'
 import { setCart } from '../lib/cart'
 import { Field, Modal, Seg, toast } from '../ui/base'
@@ -42,9 +43,9 @@ export function Stand() {
             : <button className="btn quiet" onClick={() => setAsk('code')}><KeyRound size={18} />Neuen Code machen</button>}
         </> : <p>Im Moment speichert die Kasse nur auf diesem Gerät. Sobald die Cloud eingerichtet ist, steht hier der Code für deine Helfer, und alles bisher Eingetragene wird hochgeladen.</p>}
       </section>}
-      {hq.code && <section className="card"><h2>Admin</h2><p>Alle Stände mit Umsatz, Vorräten und Codes. Diesen Knopf sieht nur, wer auf dem Gerät als Admin angemeldet ist.</p><a className="btn main" href="#zentrale"><Building2 size={18} />Zentrale öffnen</a></section>}
+      {hq.code && <section className="card"><h2>Admin</h2><p>Du bist auf diesem Gerät mit dem Admin-Key angemeldet. Andere Geräte sehen das hier nicht. Gibst du dieses Gerät einem Verkäufer, melde dich vorher ab.</p><div className="actions"><button className="btn" onClick={() => { closeHq(); toast('Als Admin abgemeldet') }}><LogOut size={18} />Als Admin abmelden</button><a className="btn main" href="#zentrale"><Building2 size={18} />Zentrale öffnen</a></div></section>}
       <section className="card"><h2>Dieses Gerät</h2>
-        <Field label="Dein Name" hint="Zeigt in der Statistik, wer was verkauft hat."><input value={seller} maxLength={30} onChange={e => setSeller(e.target.value)} onBlur={() => setMeta({ seller: seller.trim() })} /></Field>
+        <Field label="Dein Name" hint="Zeigt in der Statistik, wer was verkauft hat. Groß oder klein ist egal."><input value={seller} maxLength={30} onChange={e => setSeller(e.target.value)} onBlur={() => { const n = sellerName(m, seller); setSeller(n); setMeta({ seller: n }) }} /></Field>
         <div className="field"><span>Aussehen</span><Seg label="Aussehen" value={theme} onChange={t => { setTheme(t); applyTheme(t) }} options={[['auto', 'Wie das Gerät'], ['light', 'Hell'], ['dark', 'Dunkel']]} /></div>
         <div className="actions"><button className="btn" onClick={startTour}><Compass size={18} />Tour starten</button><button className="btn" onClick={save}><Download size={18} />Sicherung speichern</button><button className="btn danger" onClick={() => setAsk('leave')}><LogOut size={18} />{meta!.demo ? 'Beispiel beenden' : 'Stand verlassen'}</button></div>
       </section>

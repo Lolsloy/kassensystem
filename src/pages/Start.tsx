@@ -31,7 +31,7 @@ export function Start() {
         <form onSubmit={go}>
           {mode === 'new' ? <Field label="Name des Standes"><input value={name} onChange={e => setName(e.target.value)} placeholder="Mein Stand" maxLength={40} /></Field>
             : <Field label="Stand-Code" hint={cloud ? 'Der Schlüssel zum Stand. Er steht auf jedem Gerät des Standes unter „Stand“.' : 'Geht, sobald die Cloud eingerichtet ist.'}><input className="code" value={code} onChange={e => setCode(cleanCode(e.target.value))} placeholder="XXXXX-XXXXX" autoCapitalize="characters" autoComplete="off" /></Field>}
-          <Field label="Dein Name" hint="Nur zur Info, wer verkauft hat. Kann leer bleiben."><input value={seller} onChange={e => setSeller(e.target.value)} maxLength={30} autoComplete="given-name" /></Field>
+          <Field label="Dein Name" hint="Damit zählt, wer was verkauft hat. Warst du schon da? Nimm denselben Namen, groß oder klein ist egal."><input required value={seller} onChange={e => setSeller(e.target.value)} maxLength={30} autoComplete="given-name" /></Field>
           {mode === 'new' && <OpenDays value={open} onChange={setOpen} />}
           {err && <p className="err" role="alert">{err}</p>}
           <button className="btn main" disabled={busy || (mode === 'join' && code.length !== 11)}>{busy ? 'Moment …' : mode === 'new' ? 'Stand eröffnen' : 'Beitreten'}</button>

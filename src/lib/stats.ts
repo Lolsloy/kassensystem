@@ -1,4 +1,5 @@
 import type { Model } from './model'
+import { fold } from './name'
 import type { Item, Sale, With } from './types'
 
 export const DAY = 86400000
@@ -8,12 +9,12 @@ export const addDays = (t: number, n: number) => { const d = new Date(t); d.setD
 
 const goods = (s: Sale) => s.lines.reduce((a, l) => a + l.cost * l.qty, 0)
 
-export interface Totals { revenue: number; goods: number; expenses: number; plus: number; count: number; pieces: number; cash: number; card: number; tab: number }
+export interface Totals { revenue: number; goods: number; expenses: number; plus: number; count: number; pieces: number; cash: number; card: number; tab: number; off: number }
 export function totals(m: Model, from: number, to: number): Totals {
-  const t: Totals = { revenue: 0, goods: 0, expenses: 0, plus: 0, count: 0, pieces: 0, cash: 0, card: 0, tab: 0 }
+  const t: Totals = { revenue: 0, goods: 0, expenses: 0, plus: 0, count: 0, pieces: 0, cash: 0, card: 0, tab: 0, off: 0 }
   for (const s of m.valid) if (s.ts >= from && s.ts < to) {
     t.revenue += s.total; t.goods += goods(s); t.count++; t[s.pay] += s.total
-    t.pieces += s.lines.reduce((a, l) => a + l.qty, 0)
+    for (const l of s.lines) { t.pieces += l.qty; t.off += l.off ?? 0 }
   }
   for (const e of m.expenses) if (e.ts >= from && e.ts < to) t.expenses += e.amount
   t.plus = t.revenue - t.goods - t.expenses
@@ -45,7 +46,8 @@ export function topItems(m: Model, from: number, to: number): Top[] {
   for (const s of m.valid) if (s.ts >= from && s.ts < to) for (const l of s.lines) {
     const key = l.itemId || 'frei'
     const t = map.get(key) ?? { itemId: l.itemId, name: m.itemById.get(l.itemId)?.name ?? l.name, qty: 0, revenue: 0, plus: 0 }
-    t.qty += l.qty; t.revenue += l.qty * l.price; t.plus += l.qty * (l.price - l.cost)
+    const sum = l.qty * l.price - (l.off ?? 0)
+    t.qty += l.qty; t.revenue += sum; t.plus += sum - l.qty * l.cost
     map.set(key, t)
   }
   return [...map.values()].sort((a, b) => b.qty - a.qty || b.revenue - a.revenue)
@@ -129,12 +131,14 @@ export function habits(m: Model) {
 export const paidIn = (m: Model, from: number, to: number) => m.debts.reduce((a, d) => a + (d.amount < 0 && d.ts >= from && d.ts < to ? -d.amount : 0), 0)
 
 export function sellers(m: Model, from: number, to: number) {
-  const map = new Map<string, { name: string; revenue: number; count: number }>()
+  const map = new Map<string, { name: string; revenue: number; count: number; items: Map<string, number> }>()
   for (const s of m.valid) if (s.ts >= from && s.ts < to) {
-    const k = s.seller ?? '', x = map.get(k) ?? { name: k, revenue: 0, count: 0 }
+    // „ahmed“ und „Ahmed “ sind dieselbe Person
+    const name = (s.seller ?? '').trim(), k = fold(name), x = map.get(k) ?? { name, revenue: 0, count: 0, items: new Map<string, number>() }
     x.revenue += s.total; x.count++; map.set(k, x)
+    for (const l of s.lines) x.items.set(l.name, (x.items.get(l.name) ?? 0) + l.qty)
   }
-  return [...map.values()].sort((a, b) => b.revenue - a.revenue)
+  return [...map.values()].map(x => ({ ...x, items: [...x.items].sort((a, b) => b[1] - a[1]) })).sort((a, b) => b.revenue - a.revenue)
 }
 
 export function heat(m: Model) {

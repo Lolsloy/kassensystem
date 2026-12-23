@@ -1,0 +1,13 @@
+[
+  {
+    "v": 2,
+    "date": "2026-12-23",
+    "items": [
+      { "icon": "label", "title": "Rabatte und Aktionen", "text": "Beim Bon auf „Rabatt“ tippen, in Prozent oder mit neuem Preis. Unter „Aktionen“ planst du vor, was an welchem Tag und zu welcher Uhrzeit günstiger ist." },
+      { "icon": "money-with-wings", "title": "Guthaben mit einem Plus", "text": "Unter „Konten“ gibt es jetzt ein Plus: Name und Betrag eintragen, fertig." },
+      { "icon": "shopping-bags", "title": "Eigene Sachen auf der Einkaufsliste", "text": "Schreib Ketchup, Mehl oder Servietten selbst dazu und hake sie ab, wenn du sie gekauft hast." },
+      { "icon": "star", "title": "Wer verkauft?", "text": "Oben in der Kasse siehst und wechselst du den Verkäufer. Groß oder klein geschrieben ist egal, deine Verkäufe bleiben deine." },
+      { "icon": "package", "title": "Sicherungen", "text": "Alle Daten werden zweimal am Tag gesichert. Der Admin kann einen Stand zurückholen." }
+    ]
+  }
+]

@@ -40,6 +40,7 @@ export function Hero({ m, r }: P) {
         <div><dt>Umsatz</dt><dd><Count value={t.revenue} format={money} /></dd></div>
         <div><dt>Wareneinsatz</dt><dd>{t.goods > 0 && '−'}{money(t.goods)}</dd></div>
         <div><dt>Ausgaben</dt><dd>{t.expenses > 0 && '−'}{money(t.expenses)}</dd></div>
+        {t.off > 0 && <div><dt>Rabatte gegeben</dt><dd>{money(t.off)}</dd></div>}
         <div><dt>Marge</dt><dd>{t.revenue ? num((t.revenue - t.goods) / t.revenue * 100) + ' %' : '–'}</dd></div>
         <div><dt>Verkäufe</dt><dd>{num(t.count)}</dd></div>
         <div><dt>Pro Verkauf</dt><dd>{money(t.count ? t.revenue / t.count : 0)}</dd></div>
@@ -87,7 +88,7 @@ export function Heatmap({ m }: { m: Model }) {
 export function Sellers({ m, r }: P) {
   const list = sellers(m, r.from, r.to), max = Math.max(1, ...list.map(x => x.revenue))
   return <section className="card"><h2>Wer hat verkauft?</h2>
-    {list.length ? <ol className="top">{list.map((x, i) => <li key={x.name}><div className="grow"><div className="top-text"><b>{x.name || 'Ohne Namen'}</b><span>{money(x.revenue)}</span></div><Bar v={x.revenue} max={max} i={i} title={`${x.count} Verkäufe`} /></div></li>)}</ol> : <p className="muted">Keine Verkäufe {r.word}.</p>}
+    {list.length ? <ol className="top">{list.map((x, i) => <li key={x.name}><div className="grow"><div className="top-text"><b>{x.name || 'Ohne Namen'}</b><span>{money(x.revenue)}</span></div><Bar v={x.revenue} max={max} i={i} title={`${x.count} Verkäufe`} /><small>{num(x.count)} {x.count === 1 ? 'Verkauf' : 'Verkäufe'}: {x.items.slice(0, 5).map(([n, q]) => `${num(q)}× ${n}`).join(', ')}{x.items.length > 5 ? ` und ${x.items.length - 5} weitere` : ''}</small></div></li>)}</ol> : <p className="muted">Keine Verkäufe {r.word}.</p>}
   </section>
 }
 

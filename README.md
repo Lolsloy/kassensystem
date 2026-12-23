@@ -5,6 +5,7 @@
 Kasse für einen Verkaufsstand: kassieren, Vorräte, Statistik und Schulden. Läuft auf Handy, Tablet und PC, auch ohne Internet.
 
 - **Kasse**: Artikel mit Bild antippen, Rückgeld wird berechnet, bar, Karte oder aufschreiben, Rückgängig
+- **Rabatte**: von Hand auf Bon oder Artikel, oder als Aktion geplant (Prozent oder neuer Preis, für alles, Kategorien oder Artikel, mit Tagen und Uhrzeit)
 - **Artikel**: eigene Kategorien und Artikel mit Icon, eigenem Foto oder nur Text, Suche, Bestand
 - **Einkaufszettel**: lernt aus jedem Verkaufstag, was wann leer ist und wie viel du brauchst
 - **Statistik**: Plus, Umsatz, Renner, Verlauf, Ausgaben, Storno, Export für Excel
@@ -31,6 +32,14 @@ Verbunden mit dem Projekt „Proben-App“. Die Kasse nutzt dort nur eigene Tabe
 Für ein anderes Projekt: [`supabase/setup.sql`](supabase/setup.sql) dort im SQL-Editor ausführen und Adresse und „publishable key“ in [`src/config.ts`](src/config.ts) eintragen. Niemals den „secret key“ oder „service_role“.
 
 **Sicherheit:** Es gibt keine Konten. Wer den Stand-Code kennt, sieht und ändert alles, auch die Schulden. Unter „Stand“ lässt sich ein neuer Code machen, dann gilt der alte nicht mehr. Gehört der Stand zu einer Zentrale, geht das nur dort. Alle Stand-Codes liegen lesbar in der Datenbank (Ansicht `kasse_codes`), von außen ist sie gesperrt.
+
+## Sicherungen
+
+Die Datenbank sichert jeden Stand zweimal am Tag (3 und 15 Uhr Weltzeit), wenn sich etwas geändert hat. Die letzten 10 bleiben. Zurückholen: Zentrale → Stand → Sicherungen.
+
+## Neue Version
+
+In [`src/news.json`](src/news.json) oben einen Eintrag mit höherem `v` einfügen und auf `main` pushen. Alle Geräte müssen dann aktualisieren und sehen danach die Neuigkeiten. Alte Versionen liegen als Tag `version-1`, `version-2` … auf GitHub. Zurück zu einer alten: ihren Code auf `main` zurückspielen, `src/news.json` aber mit höherem `v` behalten.
 
 ## Aufbau
 

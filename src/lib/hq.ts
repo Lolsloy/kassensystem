@@ -62,6 +62,10 @@ export async function addStall(standCode: string) { await call(need().hqAdd(hq.c
 export async function removeStall(id: string) { await call(need().hqRemove(hq.code!, id)); data.delete(id); await refresh() }
 /** Endgültig: der Stand und alles darin ist danach aus der Datenbank weg. */
 export async function deleteStall(id: string) { await call(need().hqDelete(hq.code!, id)); data.delete(id); await refresh() }
+export const listBackups = (id: string) => call(need().hqBackups(hq.code!, id))
+export const backupNow = (id: string) => call(need().hqBackupNow(hq.code!, id))
+/** Der Stand sieht danach aus wie zum Zeitpunkt der Sicherung. Vorher wird der jetzige Zustand gesichert. */
+export async function restoreBackup(id: string, backup: number) { await call(need().hqRestore(hq.code!, id, backup)); await refresh() }
 /** Sicherung eines Standes. Wird sie später geladen, legt die Kasse ihn mit demselben Code neu an. */
 export const stallBackup = (s: Stall) => JSON.stringify({ app: 'kasse', version: 1, meta: { standId: s.id, code: s.code, since: 0, registered: false, demo: false, seller: '' }, rows: [...data.get(s.id)!.rows.values()] })
 export async function setPerson(s: Stall, id: string, deleted: boolean) {

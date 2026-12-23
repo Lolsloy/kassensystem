@@ -15,7 +15,7 @@ create table if not exists public.kasse_stands (
 create table if not exists public.kasse_rows (
   stand_id uuid not null references public.kasse_stands(id) on delete cascade,
   id uuid not null,
-  kind text not null check (kind in ('settings','category','item','move','sale','person','debt','expense')),
+  kind text not null,
   data jsonb not null check (length(data::text) < 400000),
   deleted boolean not null default false,
   rev bigint not null,
@@ -23,6 +23,8 @@ create table if not exists public.kasse_rows (
   primary key (stand_id, id)
 );
 alter table public.kasse_stands add column if not exists code text;
+alter table public.kasse_rows drop constraint if exists kasse_rows_kind_check;
+alter table public.kasse_rows add constraint kasse_rows_kind_check check (kind in ('settings','category','item','move','sale','person','debt','expense','offer','want'));
 create index if not exists kasse_rows_rev on public.kasse_rows (stand_id, rev);
 
 alter table public.kasse_stands enable row level security;
@@ -248,3 +250,103 @@ begin
 end $$;
 revoke execute on function public.kasse_icon_use(text) from public, anon, authenticated;
 grant execute on function public.kasse_icon_use(text) to service_role;
+
+-- Sicherungen: zweimal am Tag jeder Stand, der sich geändert hat. Die letzten 10 je Stand bleiben.
+create table if not exists public.kasse_backups (
+  id bigint generated always as identity primary key,
+  stand_id uuid not null references public.kasse_stands (id) on delete cascade,
+  rev bigint not null,
+  rows jsonb not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists kasse_backups_stand on public.kasse_backups (stand_id, id desc);
+alter table public.kasse_backups enable row level security;
+revoke all on public.kasse_backups from public, anon, authenticated;
+
+create or replace function public.kasse_backup_stand(p_stand uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v_rev bigint;
+begin
+  select rev into v_rev from public.kasse_stands where id = p_stand for update;
+  if v_rev is null or v_rev = 0 then return; end if;
+  if v_rev = (select b.rev from public.kasse_backups b where b.stand_id = p_stand order by b.id desc limit 1) then return; end if;
+  insert into public.kasse_backups (stand_id, rev, rows)
+  select p_stand, v_rev, jsonb_agg(jsonb_build_object('id', r.id, 'kind', r.kind, 'data', r.data, 'deleted', r.deleted))
+  from public.kasse_rows r where r.stand_id = p_stand having count(*) > 0;
+  delete from public.kasse_backups where stand_id = p_stand and id not in
+    (select b.id from public.kasse_backups b where b.stand_id = p_stand order by b.id desc limit 10);
+end $$;
+
+create or replace function public.kasse_backup_all() returns void
+language plpgsql security definer set search_path = '' as $$
+declare s uuid;
+begin
+  for s in select id from public.kasse_stands loop perform public.kasse_backup_stand(s); end loop;
+end $$;
+
+create or replace function public.kasse_hq_own(p_code text, p_stand uuid) returns void
+language plpgsql security definer stable set search_path = '' as $$
+declare v uuid := public.kasse_hq_id(p_code);
+begin
+  if not exists (select 1 from public.kasse_hq_stands where hq_id = v and stand_id = p_stand) then raise exception 'not_yours'; end if;
+end $$;
+
+create or replace function public.kasse_hq_backups(p_code text, p_stand uuid) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.kasse_hq_own(p_code, p_stand);
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', b.id, 'at', b.created_at, 'sales', c.sales, 'items', c.items, 'people', c.people) order by b.id desc), '[]')
+    from public.kasse_backups b cross join lateral (
+      select count(*) filter (where e->>'kind' = 'sale' and e->'data'->>'void' is distinct from 'true') as sales,
+        count(*) filter (where e->>'kind' = 'item') as items, count(*) filter (where e->>'kind' = 'person') as people
+      from jsonb_array_elements(b.rows) e where not (e->>'deleted')::boolean
+    ) c where b.stand_id = p_stand);
+end $$;
+
+create or replace function public.kasse_hq_backup_now(p_code text, p_stand uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.kasse_hq_own(p_code, p_stand);
+  perform public.kasse_backup_stand(p_stand);
+end $$;
+
+-- Zurückholen: Geändertes wird zurückgesetzt, später Dazugekommenes als gelöscht markiert.
+-- Alles bekommt eine neue rev, so holen es sich die Geräte von selbst. Vorher wird der jetzige Zustand gesichert.
+create or replace function public.kasse_hq_restore(p_code text, p_stand uuid, p_id bigint) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v_rows jsonb; v_rev bigint; v_n bigint;
+begin
+  perform public.kasse_hq_own(p_code, p_stand);
+  select rows into v_rows from public.kasse_backups where id = p_id and stand_id = p_stand;
+  if v_rows is null then raise exception 'no_backup'; end if;
+  perform public.kasse_backup_stand(p_stand);
+  select rev into v_rev from public.kasse_stands where id = p_stand for update;
+  with old as (
+    select (e->>'id')::uuid as id, e->>'kind' as kind, e->'data' as data, (e->>'deleted')::boolean as deleted from jsonb_array_elements(v_rows) e
+  ), todo as (
+    select o.id, o.kind, o.data, o.deleted from old o left join public.kasse_rows r on r.stand_id = p_stand and r.id = o.id
+    where r.id is null or r.kind <> o.kind or r.data <> o.data or r.deleted <> o.deleted
+    union all
+    select r.id, r.kind, r.data, true from public.kasse_rows r
+    where r.stand_id = p_stand and not r.deleted and not exists (select 1 from old o where o.id = r.id)
+  ), done as (
+    insert into public.kasse_rows as k (stand_id, id, kind, data, deleted, rev)
+    select p_stand, t.id, t.kind, t.data, t.deleted, v_rev + row_number() over () from todo t
+    on conflict (stand_id, id) do update
+      set kind = excluded.kind, data = excluded.data, deleted = excluded.deleted, rev = excluded.rev, updated_at = now()
+    returning 1
+  ) select count(*) into v_n from done;
+  update public.kasse_stands set rev = v_rev + v_n where id = p_stand;
+end $$;
+
+revoke execute on function public.kasse_backup_stand(uuid), public.kasse_backup_all(), public.kasse_hq_own(text, uuid),
+  public.kasse_hq_backups(text, uuid), public.kasse_hq_backup_now(text, uuid), public.kasse_hq_restore(text, uuid, bigint) from public, anon, authenticated;
+grant execute on function public.kasse_hq_backups(text, uuid), public.kasse_hq_backup_now(text, uuid), public.kasse_hq_restore(text, uuid, bigint) to anon, authenticated;
+
+-- Um 3 und 15 Uhr (Weltzeit), also 4 und 16 Uhr im Winter, 5 und 17 Uhr im Sommer.
+do $do$ begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    perform cron.schedule('kasse-sicherung', '0 3,15 * * *', 'select public.kasse_backup_all()');
+  end if;
+end $do$;

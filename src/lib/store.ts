@@ -4,6 +4,7 @@ import { makeCloud } from './cloud'
 import { cleanCode, newCode } from './code'
 import * as idb from './idb'
 import { derive, type Model } from './model'
+import { sellerName } from './name'
 import type { Kind, Kinds, Row } from './types'
 
 // Jede Änderung landet sofort auf dem Gerät (IndexedDB) und in einer Warteschlange.
@@ -81,7 +82,7 @@ export async function joinStand(input: string, seller: string) {
     }
   } catch (e) { throw new Error(explain(e)) }
   await reset()
-  meta = { standId, code, since, registered: true, demo: false, seller }
+  meta = { standId, code, since, registered: true, demo: false, seller: sellerName(derive(got), seller) }
   await idb.saveRows(got, false)
   await idb.saveMeta(meta)
   got.forEach(r => rows.set(r.id, r))

@@ -4,13 +4,17 @@ export interface Settings { name: string; currency: 'EUR' | 'CHF'; goal: number;
 export interface Category extends Look { name: string; color: string; sort: number }
 export interface Item extends Look { name: string; categoryId: string; price: number; cost: number; track: boolean }
 export interface Move { itemId: string; qty: number; ts: number; reason: 'buy' | 'count' }
-export interface Line { itemId: string; name: string; qty: number; price: number; cost: number }
+export interface Line { itemId: string; name: string; qty: number; price: number; cost: number; off?: number /* Rabatt auf die ganze Zeile */; offer?: string /* Name der Aktion */ }
 export type Pay = 'cash' | 'card' | 'tab'
 export interface Sale { ts: number; lines: Line[]; total: number; pay: Pay; personId?: string; seller?: string; void?: boolean }
 export interface Person { name: string; note?: string }
 export interface Debt { personId: string; amount: number; ts: number; note?: string }
 export interface Expense { amount: number; note: string; ts: number }
-export interface Kinds { settings: Settings; category: Category; item: Item; move: Move; sale: Sale; person: Person; debt: Debt; expense: Expense }
+/** Geplante Aktion: gilt an jedem Tag von from bis until, zwischen start und end (fehlen sie, den ganzen Tag). */
+export interface Offer { name: string; scope: 'all' | 'cat' | 'item'; ids: string[]; kind: 'percent' | 'price'; value: number; from: string; until: string; start?: string; end?: string; off?: boolean }
+/** Selbst auf die Einkaufsliste geschrieben, z. B. Ketchup oder Mehl. */
+export interface Want { name: string; qty?: string; price?: number; ts: number; done?: number /* wann gekauft */ }
+export interface Kinds { settings: Settings; category: Category; item: Item; move: Move; sale: Sale; person: Person; debt: Debt; expense: Expense; offer: Offer; want: Want }
 export type Kind = keyof Kinds
 export interface Row { id: string; kind: Kind; data: any; deleted: boolean }
 export type With<T> = T & { id: string }

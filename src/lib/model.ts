@@ -1,4 +1,4 @@
-import type { Category, Debt, Expense, Item, Move, Person, Row, Sale, Settings, With } from './types'
+import type { Category, Debt, Expense, Item, Move, Offer, Person, Row, Sale, Settings, Want, With } from './types'
 
 export interface Model {
   settings: Settings
@@ -12,6 +12,8 @@ export interface Model {
   debts: With<Debt>[]
   expenses: With<Expense>[]
   moves: With<Move>[]
+  offers: With<Offer>[]
+  wants: With<Want>[]
   stock: Map<string, number>
   balance: Map<string, number>
 }
@@ -21,7 +23,7 @@ export interface Model {
 export function derive(all: Iterable<Row>): Model {
   const m: Model = {
     settings: { name: 'Mein Stand', currency: 'EUR', goal: 0, horizon: 3, limit: 1000 },
-    categories: [], items: [], itemById: new Map(), sales: [], valid: [], people: [], debts: [], expenses: [], moves: [],
+    categories: [], items: [], itemById: new Map(), sales: [], valid: [], people: [], debts: [], expenses: [], moves: [], offers: [], wants: [],
     stock: new Map(), balance: new Map(),
   }
   for (const r of all) {
@@ -36,12 +38,14 @@ export function derive(all: Iterable<Row>): Model {
     else if (r.kind === 'debt') m.debts.push(v)
     else if (r.kind === 'expense') m.expenses.push(v)
     else if (r.kind === 'move') m.moves.push(v)
+    else if (r.kind === 'offer') m.offers.push(v)
+    else if (r.kind === 'want') m.wants.push(v)
   }
   m.categories.sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'de'))
   m.items.sort((a, b) => a.name.localeCompare(b.name, 'de'))
   m.people.sort((a, b) => a.name.localeCompare(b.name, 'de'))
   const byTime = (a: { ts: number }, b: { ts: number }) => b.ts - a.ts
-  m.sales.sort(byTime); m.debts.sort(byTime); m.expenses.sort(byTime); m.moves.sort(byTime)
+  m.sales.sort(byTime); m.debts.sort(byTime); m.expenses.sort(byTime); m.moves.sort(byTime); m.wants.sort(byTime)
   m.valid = m.sales.filter(s => !s.void)
   const bump = (map: Map<string, number>, k: string, n: number) => map.set(k, (map.get(k) ?? 0) + n)
   m.moves.forEach(x => bump(m.stock, x.itemId, x.qty))

@@ -9,10 +9,11 @@ const STEPS: Step[] = [
   { page: 'kasse', at: '.awning', icon: 'label', title: 'Die Markise', text: 'Jede Bahn ist eine Kategorie. Tippe eine an, dann siehst du nur diese Artikel.' },
   { page: 'kasse', at: '.till .item, .till .empty', icon: 'hamburger', title: 'Antippen und verkaufen', text: 'Hier liegen deine Artikel. Ein Tipp legt einen auf den Bon, zwei Tipps legen zwei.' },
   { page: 'kasse', at: '.till aside .bon, .cartbar', icon: 'money-with-wings', title: 'Der Bon', text: 'Der Bon rechnet mit. Beim Kassieren zeigt er das Rückgeld, oder du buchst es auf das Konto einer Person. Am Handy erscheint er unten nach dem ersten Artikel.' },
+  { page: 'kasse', at: '.till-tools', icon: 'ticket', title: 'Aktionen und Verkäufer', text: 'Plane hier, was wann günstiger ist. Daneben steht, wer gerade verkauft. Einen Rabatt von Hand gibst du direkt auf dem Bon.' },
   { page: 'artikel', at: '.bar .btn.main', icon: 'package', title: 'Neue Artikel', text: 'Name, Preis und ein Icon oder eigenes Foto. Mit dem Einkaufspreis weiß die Kasse, was dir übrig bleibt.' },
-  { page: 'einkauf', at: '.shop, .page .empty', icon: 'shopping-bags', title: 'Die Einkaufsliste', text: 'Die Kasse lernt aus jedem Verkaufstag. Hier steht, was fertig ist, was bald fertig ist und was sich noch lohnt.' },
+  { page: 'einkauf', at: '.shop, .page .empty', icon: 'shopping-bags', title: 'Die Einkaufsliste', text: 'Die Kasse lernt aus jedem Verkaufstag. Hier steht, was fertig ist, was bald fertig ist und was sich noch lohnt. Ketchup, Mehl und Ähnliches schreibst du selbst dazu.' },
   { page: 'statistik', at: '.hero > div:first-child, .page .empty', icon: 'star', title: 'Dein Plus', text: 'Hier siehst du, was der Tag gebracht hat, was am besten läuft und wann am meisten los ist.' },
-  { page: 'schulden', at: '.search.tall', icon: 'red-heart', title: 'Konten für Stammgäste', text: 'Wer vorher einzahlt, hat Guthaben. Wer später zahlt, hat Schulden. Namen eintippen, Person öffnen, Betrag eintragen.' },
+  { page: 'schulden', at: '.btn.plus', icon: 'red-heart', title: 'Konten für Stammgäste', text: 'Wer vorher einzahlt, hat Guthaben. Wer später zahlt, hat Schulden. Tippe auf das Plus, dann Name und Betrag eintragen.' },
   { page: 'stand', at: 'nav a[href="#stand"]', icon: 'teddy-bear', title: 'Helfer dazuholen', text: 'Unter „Stand“ findest du den Code für andere Geräte, das Tagesziel und die Tage, an denen du offen hast. Die Tour kannst du dort noch mal starten.' },
   { icon: 'party-popper', title: 'Das war’s, viel Erfolg!', text: 'Jetzt gehört der Stand dir.' },
 ]

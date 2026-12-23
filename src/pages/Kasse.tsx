@@ -1,13 +1,17 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { Banknote, Check, CreditCard, Minus, NotebookPen, Plus, Search, Trash2, UserPlus, X } from 'lucide-react'
+import { Banknote, Check, CreditCard, Minus, NotebookPen, Percent, Plus, Search, Tag, Trash2, UserPlus, UserRound, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { addFree, change, setCart, useCart } from '../lib/cart'
 import { matches, money, num, parseMoney, same } from '../lib/format'
+import { lineSum, priceCart, priceNow, saleLine, when, type Bon } from '../lib/offers'
 import { addDays, dayStart, forecasts, totals } from '../lib/stats'
 import { add, patch, sync, useKasse } from '../lib/store'
-import type { Line, Pay } from '../lib/types'
+import type { Pay } from '../lib/types'
 import { Awning } from '../ui/Awning'
 import { Count, Empty, Field, Modal, Pic, toast } from '../ui/base'
+import { CutForm } from '../ui/CutForm'
+import { deal, OfferList, target, until, useNow } from '../ui/Offers'
+import { SellerForm } from '../ui/Seller'
 
 /** Das Bild fliegt vom Artikel auf den Bon. */
 function fly(from: HTMLElement) {
@@ -24,8 +28,9 @@ function fly(from: HTMLElement) {
 }
 
 export function Kasse() {
-  const { model: m } = useKasse()
-  const cart = useCart()
+  const { model: m, meta } = useKasse(), now = useNow()
+  const { lines: cart, cut } = useCart()
+  const [ask, setAsk] = useState<'cut' | 'offers' | 'seller' | null>(null)
   const [cat, setCat] = useState(''), [q, setQ] = useState('')
   const [sheet, setSheet] = useState(false), [free, setFree] = useState(false), [pay, setPay] = useState(false)
   const level = new Map(forecasts(m).map(f => [f.item.id, f]))
@@ -34,13 +39,9 @@ export function Kasse() {
   const list = m.items.filter(i => (q ? matches(i.name, q) : !cat || i.categoryId === cat))
   const order = (id: string) => m.categories.findIndex(c => c.id === id)
   if (!q && !cat) list.sort((a, b) => (known.has(a.categoryId) ? order(a.categoryId) : 999) - (known.has(b.categoryId) ? order(b.categoryId) : 999))
-  const lines: (Line & { key: string })[] = cart.flatMap(c => {
-    if (!c.itemId) return { key: c.key, itemId: '', name: c.name!, qty: c.qty, price: c.price!, cost: 0 }
-    const i = m.items.find(x => x.id === c.itemId)
-    return i ? { key: c.key, itemId: i.id, name: i.name, qty: c.qty, price: i.price, cost: i.cost } : []
-  })
-  const total = lines.reduce((a, l) => a + l.price * l.qty, 0), pieces = lines.reduce((a, l) => a + l.qty, 0)
+  const bill = priceCart(m, { lines: cart, cut }, now), { lines, total } = bill, pieces = lines.reduce((a, l) => a + l.qty, 0)
   const start = dayStart(Date.now()), today = totals(m, start, addDays(start, 1)), goal = m.settings.goal
+  const live = m.offers.map(o => ({ o, w: when(o, now) })).filter(x => x.w.state === 'on')
 
   const bon = (
     <div className="bon">
@@ -52,13 +53,13 @@ export function Kasse() {
             return (
               <motion.li key={l.key} initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0, x: 30 }} transition={{ duration: 0.2 }}>
                 <div className="bon-line">
-                  <div><b>{l.name}</b><small>{money(l.price)}{f && l.qty > f.stock && <span className="warn"> Lager: nur {Math.max(0, f.stock)}</span>}</small></div>
+                  <div><b>{l.name}</b><small>{l.unit < l.price && <><s>{money(l.price)}</s> </>}{money(l.unit)}{l.unit < l.price && <span className="offtag"> {l.offer ?? 'Rabatt'}</span>}{f && l.qty > f.stock && <span className="warn"> Lager: nur {Math.max(0, f.stock)}</span>}</small></div>
                   <div className="step">
                     <button aria-label={`${l.name} weniger`} onClick={() => (l.itemId ? change(l.itemId, -1) : setCart(cart.filter(c => c.key !== l.key)))}>{l.qty > 1 ? <Minus size={16} /> : <Trash2 size={16} />}</button>
                     <motion.span key={l.qty} initial={{ scale: 1.5 }} animate={{ scale: 1 }}>{l.qty}</motion.span>
                     <button aria-label={`${l.name} mehr`} onClick={() => setCart(cart.map(c => (c.key === l.key ? { ...c, qty: c.qty + 1 } : c)))}><Plus size={16} /></button>
                   </div>
-                  <span className="sum">{money(l.price * l.qty)}</span>
+                  <span className="sum">{money(l.unit * l.qty)}</span>
                 </div>
               </motion.li>
             )
@@ -67,7 +68,9 @@ export function Kasse() {
       </ul>
       {!lines.length && <p className="bon-empty">Tippe auf einen Artikel, dann steht er hier.</p>}
       <div className="bon-foot">
-        <div className="bon-tools"><button className="link" onClick={() => setFree(true)}>Freier Betrag</button>{!!lines.length && <button className="link" onClick={() => { const old = cart; setCart([]); toast('Bon geleert', { undo: () => setCart(old) }) }}>Leeren</button>}</div>
+        <div className="bon-tools"><button className="link" onClick={() => setFree(true)}>Freier Betrag</button>{!!lines.length && <button className="link" onClick={() => setAsk('cut')}>Rabatt</button>}{!!lines.length && <button className="link" onClick={() => { const old = cart, oldCut = cut; setCart([]); toast('Bon geleert', { undo: () => setCart(old, oldCut) }) }}>Leeren</button>}</div>
+        {bill.off > 0 && <div className="bon-off"><button className="link" onClick={() => setAsk('cut')}>Rabatt{cut?.kind === 'percent' ? ` ${num(cut.value, 1)} %` : ''}</button><span>−{money(bill.off)}</span><button className="round" aria-label="Rabatt entfernen" onClick={() => setCart(cart, null)}><X size={16} /></button></div>}
+        {bill.stale && <p className="bon-stale"><span>Der Bon hat sich geändert, der neue Preis gilt nicht mehr.</span><button className="link" onClick={() => setAsk('cut')}>Neu eingeben</button></p>}
         <div className="bon-total"><span>Summe</span><strong><Count value={total} format={money} /></strong></div>
         <motion.button whileTap={{ scale: 0.97 }} className="btn main big" disabled={!lines.length} onClick={() => { setSheet(false); setPay(true) }}>Kassieren</motion.button>
       </div>
@@ -81,17 +84,22 @@ export function Kasse() {
           <div className="search"><Search size={18} /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Artikel suchen" aria-label="Artikel suchen" />{q && <button aria-label="Suche löschen" onClick={() => setQ('')}><X size={18} /></button>}</div>
           <a className="today" href="#statistik"><small>Heute</small><b><Count value={today.revenue} format={money} /></b>{goal > 0 && <i title={`Tagesziel ${money(goal)}`}><motion.u animate={{ width: Math.min(100, today.revenue / goal * 100) + '%' }} /></i>}</a>
         </div>
+        <div className="till-tools">
+          <button className="btn offers-btn" onClick={() => setAsk('offers')}><Percent size={18} />Aktionen{live.length > 0 && <em>{live.length}</em>}</button>
+          <button className={'btn' + (meta?.seller ? '' : ' nobody')} onClick={() => setAsk('seller')}><UserRound size={18} /><span className="cutname">{meta?.seller || 'Wer verkauft?'}</span></button>
+        </div>
+        <AnimatePresence initial={false}>{live.map(({ o, w }) => <motion.button key={o.id} className="offerbar" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} onClick={() => setAsk('offers')}><span><Tag size={16} /><b>{o.name}: {deal(o)}</b><small>{o.name !== target(m, o) && target(m, o) + ', '}{until(w, now)}</small></span></motion.button>)}</AnimatePresence>
         {m.items.length === 0 ? <Empty icon="shopping-bags" title="Noch nichts im Regal"><p>Lege zuerst an, was du verkaufst.</p><a className="btn main" href="#artikel/neu"><Plus size={18} />Ersten Artikel anlegen</a></Empty>
           : list.length === 0 ? <Empty icon="label" title={q ? `Nichts zu „${q}“ gefunden` : 'In dieser Kategorie ist noch nichts'}><a className="btn" href="#artikel/neu"><Plus size={18} />Artikel anlegen</a></Empty>
           : <div className="grid">
             {list.map((i, n) => {
-              const f = level.get(i.id), inCart = cart.find(c => c.itemId === i.id)?.qty ?? 0
+              const f = level.get(i.id), inCart = cart.find(c => c.itemId === i.id)?.qty ?? 0, p = priceNow(m, i, now)
               return (
                 <motion.button key={i.id} layout="position" className={'item' + (f?.level === 'leer' ? ' out' : '')} initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: Math.min(n * 0.015, 0.25), type: 'spring', stiffness: 420, damping: 28 }} whileTap={{ scale: 0.94 }}
                   style={{ '--c': m.categories.find(c => c.id === i.categoryId)?.color ?? '#6b8a84' } as React.CSSProperties} onClick={e => { fly(e.currentTarget); change(i.id, 1) }}>
-                  <span className="item-pic"><Pic look={i} name={i.name} size={72} color="var(--c)" /></span>
+                  <span className="item-pic"><Pic look={i} name={i.name} size={72} color="var(--c)" />{p.offer && <span className="sale">{p.offer.kind === 'percent' ? deal(p.offer) : 'Aktion'}</span>}</span>
                   <b>{i.name}</b>
-                  <span className="item-row"><span className="price">{money(i.price)}</span>{f && <small className={'lvl ' + f.level}>{f.level === 'leer' ? 'leer' : f.level === 'knapp' || f.level === 'bald' ? `noch ${num(f.stock)}` : `${num(f.stock)} da`}</small>}</span>
+                  <span className="item-row"><span className="price">{p.offer && <s>{money(i.price)}</s>}{money(p.price)}</span>{f && <small className={'lvl ' + f.level}>{f.level === 'leer' ? 'leer' : f.level === 'knapp' || f.level === 'bald' ? `noch ${num(f.stock)}` : `${num(f.stock)} da`}</small>}</span>
                   <AnimatePresence>{inCart > 0 && <motion.em key={inCart} initial={{ scale: 0.4 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={{ type: 'spring', stiffness: 600, damping: 18 }}>{inCart}</motion.em>}</AnimatePresence>
                 </motion.button>
               )
@@ -103,7 +111,10 @@ export function Kasse() {
         <motion.em key={pieces} initial={{ scale: 1.5 }} animate={{ scale: 1 }}>{pieces}</motion.em><span>Bon ansehen</span><b>{money(total)}</b></motion.button>}</AnimatePresence>
       <Modal open={sheet} onClose={() => setSheet(false)} title="Bon">{bon}</Modal>
       <Modal open={free} onClose={() => setFree(false)} title="Freier Betrag"><Free onDone={() => setFree(false)} /></Modal>
-      <Modal open={pay} onClose={() => setPay(false)} title="Kassieren"><Checkout lines={lines.map(({ key: _, ...l }) => l)} total={total} onDone={() => setPay(false)} /></Modal>
+      <Modal open={pay} onClose={() => setPay(false)} title="Kassieren"><Checkout bon={bill} onDone={() => setPay(false)} /></Modal>
+      <Modal open={ask === 'cut' && lines.length > 0} onClose={() => setAsk(null)} title="Rabatt geben"><CutForm bon={bill} onDone={() => setAsk(null)} /></Modal>
+      <Modal open={ask === 'offers'} onClose={() => setAsk(null)} title="Aktionen"><OfferList /></Modal>
+      <Modal open={ask === 'seller'} onClose={() => setAsk(null)} title="Wer verkauft?"><SellerForm onDone={() => setAsk(null)} /></Modal>
     </div>
   )
 }
@@ -121,17 +132,19 @@ function Free({ onDone }: { onDone: () => void }) {
   </form>
 }
 
-function Checkout({ lines: now, total: sum, onDone }: { lines: Line[]; total: number; onDone: () => void }) {
+function Checkout({ bon, onDone }: { bon: Bon; onDone: () => void }) {
   const { model: m, meta } = useKasse()
-  const [lines] = useState(now), [total] = useState(sum) // bleibt stehen, wenn der Bon geleert wird
+  const cart = useCart()
+  // bleibt stehen, wenn der Bon geleert wird oder eine Aktion gerade endet
+  const [{ lines, total }] = useState(bon), [back] = useState(cart), saved = lines.reduce((a, l) => a + l.price * l.qty - lineSum(l), 0)
   const [pay, setPay] = useState<Pay>('cash'), [given, setGiven] = useState(''), [q, setQ] = useState('')
   const [done, setDone] = useState<{ id: string; back: number; who?: string; after?: number } | null>(null)
   useEffect(() => { sync() }, [pay]) // vor dem Buchen die neuesten Kontostände holen
   const got = parseMoney(given)
-  const finish = (kind: Pay, back = 0, person?: { id: string; name: string }) => {
-    const id = add('sale', { ts: Date.now(), lines, total, pay: kind, ...(person ? { personId: person.id } : {}), ...(meta?.seller ? { seller: meta.seller } : {}) })
+  const finish = (kind: Pay, change = 0, person?: { id: string; name: string }) => {
+    const id = add('sale', { ts: Date.now(), lines: lines.map(saleLine), total, pay: kind, ...(person ? { personId: person.id } : {}), ...(meta?.seller ? { seller: meta.seller } : {}) })
     setCart([])
-    setDone({ id, back, who: person?.name, after: person && (m.balance.get(person.id) ?? 0) + total })
+    setDone({ id, back: change, who: person?.name, after: person && (m.balance.get(person.id) ?? 0) + total })
   }
   if (done) return (
     <div className="done">
@@ -139,7 +152,7 @@ function Checkout({ lines: now, total: sum, onDone }: { lines: Line[]; total: nu
       {Array.from({ length: 14 }, (_, i) => <motion.i key={i} className="bit" initial={{ x: 0, y: 0, opacity: 1 }} animate={{ x: Math.cos(i * 0.449) * (90 + i % 3 * 35), y: Math.sin(i * 0.449) * (70 + i % 4 * 22), opacity: 0, rotate: i * 60 }} transition={{ duration: 0.9, ease: 'easeOut' }} style={{ background: ['var(--sun)', 'var(--good)', 'var(--berry)'][i % 3] }} />)}
       {done.back > 0 ? <><p>Rückgeld</p><strong>{money(done.back)}</strong></> : <><p>{done.who ? `Vom Konto von ${done.who}` : 'Bezahlt'}</p><strong>{money(total)}</strong>{done.after !== undefined && <p>{after(done.after)}</p>}</>}
       <button autoFocus className="btn main big" onClick={onDone}>Nächster Kunde</button>
-      <button className="link" onClick={() => { patch('sale', done.id, { void: true }); setCart(lines.map(l => ({ key: l.itemId || crypto.randomUUID(), itemId: l.itemId, qty: l.qty, ...(l.itemId ? {} : { name: l.name, price: l.price }) }))); toast('Verkauf zurückgenommen, der Bon ist wieder da'); onDone() }}>Rückgängig machen</button>
+      <button className="link" onClick={() => { patch('sale', done.id, { void: true }); setCart(back.lines, back.cut); toast('Verkauf zurückgenommen, der Bon ist wieder da'); onDone() }}>Rückgängig machen</button>
     </div>
   )
   const notes = [...new Set([500, 1000, 2000, 5000, 10000].flatMap(n => (n > total ? [n] : Math.ceil(total / n) * n > total ? [Math.ceil(total / n) * n] : [])))].sort((a, b) => a - b).slice(0, 5)
@@ -147,7 +160,7 @@ function Checkout({ lines: now, total: sum, onDone }: { lines: Line[]; total: nu
   const over = (b: number) => b + total > limit
   return (
     <div className="pay">
-      <div className="pay-sum"><span>Zu zahlen</span><strong>{money(total)}</strong></div>
+      <div className="pay-sum"><span>Zu zahlen{saved > 0 && <small>{money(saved)} gespart</small>}</span><strong>{money(total)}</strong></div>
       <div className="pay-kinds">
         {([['cash', 'Bar', Banknote], ['card', 'Karte', CreditCard], ['tab', 'Auf Konto', NotebookPen]] as const).map(([k, l, Icon]) => <button key={k} aria-pressed={pay === k} onClick={() => setPay(k)}><Icon size={24} />{l}</button>)}
       </div>

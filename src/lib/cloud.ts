@@ -1,6 +1,7 @@
 import type { Row } from './types'
 export class CloudError extends Error {}
 export interface Page { stand: string; rows: (Row & { rev: number })[]; more: boolean }
+export interface Backup { id: number; at: string; sales: number; items: number; people: number }
 export interface Cloud {
   create(id: string, code: string): Promise<void>
   pull(code: string, since: number): Promise<Page>
@@ -15,6 +16,9 @@ export interface Cloud {
   hqRemove(hq: string, stand: string): Promise<void>
   hqDelete(hq: string, stand: string): Promise<void>
   hqChangeCode(old: string, next: string): Promise<void>
+  hqBackups(hq: string, stand: string): Promise<Backup[]>
+  hqBackupNow(hq: string, stand: string): Promise<void>
+  hqRestore(hq: string, stand: string, id: number): Promise<void>
 }
 /** Ruft die Funktionen aus supabase/setup.sql auf. */
 export function makeCloud(url: string, key: string): Cloud | null {
@@ -44,5 +48,8 @@ export function makeCloud(url: string, key: string): Cloud | null {
     hqRemove: (p_code, p_stand) => rpc('kasse_hq_remove', { p_code, p_stand }),
     hqDelete: (p_code, p_stand) => rpc('kasse_hq_delete_stand', { p_code, p_stand }),
     hqChangeCode: (p_old, p_new) => rpc('kasse_hq_change_code', { p_old, p_new }),
+    hqBackups: (p_code, p_stand) => rpc('kasse_hq_backups', { p_code, p_stand }),
+    hqBackupNow: (p_code, p_stand) => rpc('kasse_hq_backup_now', { p_code, p_stand }),
+    hqRestore: (p_code, p_stand, p_id) => rpc('kasse_hq_restore', { p_code, p_stand, p_id }),
   }
 }

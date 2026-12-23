@@ -13,6 +13,7 @@ import { Statistik } from './pages/Statistik'
 import { Zentrale } from './pages/Zentrale'
 import { toast, Toasts } from './ui/base'
 import { Tour } from './ui/Tour'
+import { Update } from './ui/Update'
 
 const PAGES = [
   ['kasse', 'Kasse', ShoppingBasket, Kasse], ['artikel', 'Artikel', Package, Artikel], ['einkauf', 'Einkauf', ShoppingCart, Einkauf], ['statistik', 'Statistik', BarChart3, Statistik],
@@ -54,6 +55,7 @@ export function App() {
         </AnimatePresence>
       </div>}
       {meta && page !== 'zentrale' && <Tour key={meta.standId} />}
+      <Update />
       <Toasts />
     </MotionConfig>
   )
