@@ -1,3 +1,4 @@
+import { fold } from './name'
 import type { Category, Debt, Expense, Item, Move, Offer, Person, Row, Sale, Settings, Want, With } from './types'
 
 export interface Model {
@@ -40,6 +41,16 @@ export function derive(all: Iterable<Row>): Model {
     else if (r.kind === 'move') m.moves.push(v)
     else if (r.kind === 'offer') m.offers.push(v)
     else if (r.kind === 'want') m.wants.push(v)
+  }
+  // „max“ und „Max“ sind ein Konto, auch wenn zwei Geräte sie gleichzeitig angelegt haben. Sonst gäbe es die Schuldengrenze doppelt.
+  const byName = new Map<string, With<Person>>(), alias = new Map<string, string>()
+  for (const p of m.people.sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    const k = fold(p.name), first = byName.get(k)
+    if (first) { (first.also ??= []).push(p.id); alias.set(p.id, first.id) } else byName.set(k, p)
+  }
+  if (alias.size) {
+    m.people = [...byName.values()]
+    for (const x of [...m.sales, ...m.debts]) if (x.personId && alias.has(x.personId)) x.personId = alias.get(x.personId)!
   }
   m.categories.sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'de'))
   m.items.sort((a, b) => a.name.localeCompare(b.name, 'de'))

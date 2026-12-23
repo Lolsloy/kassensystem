@@ -67,6 +67,7 @@ function PersonView({ id, onDone }: { id: string; onDone: () => void }) {
   const p = m.people.find(x => x.id === id)!, bal = m.balance.get(id) ?? 0
   const [mode, setMode] = useState<'pay' | 'owe'>('pay'), [v, setV] = useState(''), [note, setNote] = useState('')
   const [edit, setEdit] = useState(false), [name, setName] = useState(p.name)
+  const ids = [id, ...(p.also ?? [])], taken = m.people.some(x => x.id !== id && same(x.name, name))
   const c = parseMoney(v), limit = m.settings.limit, over = mode === 'owe' && c !== null && c > 0 && bal + c > limit, ok = c !== null && c > 0 && !over
   const book = (amount: number) => {
     const d = add('debt', { personId: id, amount, ts: Date.now(), ...(note.trim() ? { note: note.trim() } : {}) })
@@ -89,8 +90,8 @@ function PersonView({ id, onDone }: { id: string; onDone: () => void }) {
     </form>
     <h3>Verlauf</h3>
     {log.length ? <ul className="rows log">{log.map(l => <li key={l.id}><div className="grow"><b>{l.text}</b><small>{date(l.ts)}</small></div><strong className={l.amount > 0 ? 'owe' : 'paid'}>{l.amount > 0 ? '+' : '−'}{money(Math.abs(l.amount))}</strong>{l.debt && <button className="round" aria-label="Eintrag löschen" onClick={() => { remove(l.id); toast('Eintrag gelöscht', { undo: () => patch('debt', l.id, {}) }) }}><Trash2 size={16} /></button>}</li>)}</ul> : <p className="muted">Noch keine Einträge.</p>}
-    {edit ? <form className="inline" onSubmit={e => { e.preventDefault(); if (name.trim()) { patch('person', id, { name: name.trim() }); setEdit(false) } }}><input autoFocus value={name} onChange={e => setName(e.target.value)} maxLength={40} aria-label="Name" /><button className="btn main">Speichern</button></form>
+    {edit ? <form className="inline" onSubmit={e => { e.preventDefault(); if (taken) toast(`„${name.trim()}“ gibt es schon`, { bad: true }); else if (name.trim()) { ids.forEach(i => patch('person', i, { name: name.trim() })); setEdit(false) } }}><input autoFocus value={name} onChange={e => setName(e.target.value)} maxLength={40} aria-label="Name" /><button className="btn main">Speichern</button></form>
       : <div className="actions"><button className="btn quiet" onClick={() => setEdit(true)}><Pencil size={16} />Umbenennen</button>
-        <button className="btn danger" disabled={bal !== 0} title={bal ? 'Geht erst, wenn alles ausgeglichen ist' : ''} onClick={() => { remove(id); toast(`${p.name} gelöscht`, { undo: () => patch('person', id, {}) }); onDone() }}><Trash2 size={16} />Löschen</button></div>}
+        <button className="btn danger" disabled={bal !== 0} title={bal ? 'Geht erst, wenn alles ausgeglichen ist' : ''} onClick={() => { remove(...ids); toast(`${p.name} gelöscht`, { undo: () => ids.forEach(i => patch('person', i, {})) }); onDone() }}><Trash2 size={16} />Löschen</button></div>}
   </>
 }

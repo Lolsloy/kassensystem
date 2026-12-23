@@ -7,7 +7,7 @@ export interface Move { itemId: string; qty: number; ts: number; reason: 'buy' |
 export interface Line { itemId: string; name: string; qty: number; price: number; cost: number; off?: number /* Rabatt auf die ganze Zeile */; offer?: string /* Name der Aktion */ }
 export type Pay = 'cash' | 'card' | 'tab'
 export interface Sale { ts: number; lines: Line[]; total: number; pay: Pay; personId?: string; seller?: string; void?: boolean }
-export interface Person { name: string; note?: string }
+export interface Person { name: string; note?: string; also?: string[] /* nur berechnet: doppelt angelegte Konten mit demselben Namen */ }
 export interface Debt { personId: string; amount: number; ts: number; note?: string }
 export interface Expense { amount: number; note: string; ts: number }
 /** Geplante Aktion: gilt an jedem Tag von from bis until, zwischen start und end (fehlen sie, den ganzen Tag). */

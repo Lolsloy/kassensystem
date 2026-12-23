@@ -1,5 +1,12 @@
 [
   {
+    "v": 3,
+    "date": "2026-12-23",
+    "items": [
+      { "icon": "money-with-wings", "title": "Ein Konto pro Name", "text": "„max“, „Max“ und „MAX“ sind immer dasselbe Konto, auch wenn zwei Handys es gleichzeitig anlegen. So gilt die Schuldengrenze wirklich pro Person." }
+    ]
+  },
+  {
     "v": 2,
     "date": "2026-12-23",
     "items": [

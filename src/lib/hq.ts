@@ -69,9 +69,10 @@ export async function restoreBackup(id: string, backup: number) { await call(nee
 /** Sicherung eines Standes. Wird sie später geladen, legt die Kasse ihn mit demselben Code neu an. */
 export const stallBackup = (s: Stall) => JSON.stringify({ app: 'kasse', version: 1, meta: { standId: s.id, code: s.code, since: 0, registered: false, demo: false, seller: '' }, rows: [...data.get(s.id)!.rows.values()] })
 export async function setPerson(s: Stall, id: string, deleted: boolean) {
-  const row = data.get(s.id)?.rows.get(id)
-  if (!row) return
-  await call(need().push(s.code, [{ id, kind: 'person', data: row.data, deleted }]))
+  const also = s.model.people.find(p => p.id === id)?.also ?? []
+  const rows = [id, ...also].flatMap(i => { const r = data.get(s.id)?.rows.get(i); return r ? [{ id: i, kind: 'person' as const, data: r.data, deleted }] : [] })
+  if (!rows.length) return
+  await call(need().push(s.code, rows))
   await refresh()
 }
 export async function renewStallCode(id: string) {

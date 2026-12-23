@@ -126,6 +126,15 @@ describe('Berechnung', () => {
     const own = priceCart(m, { lines: [{ ...lines[0], cut: { kind: 'price', value: 50 } }], cut: null }, now)
     expect(own).toMatchObject({ total: 150 }); expect(own.lines[0].offer).toBeUndefined()
   })
+  it('ein Konto pro Name: doppelt angelegte Personen teilen sich Schulden und Grenze', () => {
+    const [a, b] = ['a', 'b'].map(x => mk('person', { name: x === 'a' ? 'Max' : ' MAX ' }, x as any))
+    const rows = [b, a, item, sale(0, 2, { pay: 'tab', personId: 'a' }), sale(0, 2, { pay: 'tab', personId: 'b' }), mk('debt', { personId: 'b', amount: -100, ts: now })]
+    const m = derive(rows)
+    expect(m.people).toMatchObject([{ id: 'a', name: 'Max', also: ['b'] }])
+    expect(m.balance.get('a')).toBe(900)
+    expect(rows[4].data.personId).toBe('b') // gespeicherte Daten bleiben unberührt
+    expect(derive(rows).balance.get('a')).toBe(900)
+  })
   it('Verkäufer bleiben dieselben, egal wie sie ihren Namen schreiben', () => {
     const m = derive([item, sale(0, 1, { seller: 'Ahmed' }), sale(0, 2, { seller: 'ahmed ' }), sale(0, 3, { seller: 'Lukas' })])
     expect(sellers(m, 0, now + 1).map(x => [x.name.toLowerCase(), x.count, x.items])).toEqual(expect.arrayContaining([['ahmed', 2, [['Cola', 3]]], ['lukas', 1, [['Cola', 3]]]]))
