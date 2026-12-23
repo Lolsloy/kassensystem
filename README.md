@@ -8,7 +8,9 @@ Kasse für einen Verkaufsstand: kassieren, Vorräte, Statistik und Schulden. Lä
 - **Rabatte**: von Hand auf Bon oder Artikel, oder als Aktion geplant (Prozent oder neuer Preis, für alles, Kategorien oder Artikel, mit Tagen und Uhrzeit)
 - **Artikel**: eigene Kategorien und Artikel mit Icon, eigenem Foto oder nur Text, Suche, Bestand
 - **Einkaufszettel**: lernt aus jedem Verkaufstag, was wann leer ist und wie viel du brauchst
-- **Statistik**: Plus, Umsatz, Renner, Verlauf, Ausgaben, Storno, Export für Excel
+- **Statistik**: Plus, Umsatz, Renner, Verlauf, Ausgaben, Storno, Export für Excel, für einen Tag, 5 Tage oder von Datum bis Datum
+- **Zutaten**: Bestand, Nachkauf und Verbrauch von allem, was nicht verkauft wird (feste Kategorie `zutaten`). Kasse und Kunden sehen sie nicht
+- **Rückgeld als Guthaben**: ganz oder zum Teil aufs Konto schreiben
 - **Konten**: ein Konto pro Person, vorher eingezahlt ist Guthaben, unter null sind es Schulden, ab einem Betrag rot markiert
 - **Bestellungen**: Kunden bestellen über Link oder QR-Code (`#bestellen/<Stand>`) mit Vor- und Nachnamen. Der Betrag landet sofort auf dem Konto, Kasse und Zentrale sehen alles live. Kunden sehen ihr Konto, ihren Verlauf und Benachrichtigungen
 - **Suche**: ohne Rücksicht auf Groß/klein, Umlaute und kleine Tippfehler (`src/lib/search.ts`)

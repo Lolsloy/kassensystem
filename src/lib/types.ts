@@ -2,8 +2,10 @@
 export interface Look { icon?: string; image?: string; cut?: boolean /* Bild wurde zum Icon gemacht */ }
 export interface Settings { name: string; currency: 'EUR' | 'CHF'; goal: number; horizon: number; limit: number /* ab so viel Schulden wird eine Person markiert */; from?: string; until?: string /* offen von/bis, JJJJ-MM-TT */; hidden?: string[] /* ausgeblendete Icons */; change?: boolean /* Rückgeld berechnen, fehlt = ja */; orders?: boolean /* Kunden dürfen bestellen */ }
 export interface Category extends Look { name: string; color: string; sort: number }
-export interface Item extends Look { name: string; categoryId: string; price: number; cost: number; track: boolean }
-export interface Move { itemId: string; qty: number; ts: number; reason: 'buy' | 'count' }
+/** Feste Kategorie für alles, was verbraucht und nicht verkauft wird. Kunden und Kasse sehen sie nie (siehe kasse_shop in setup.sql). */
+export const ZUTATEN = 'zutaten'
+export interface Item extends Look { name: string; categoryId: string; price: number; cost: number; track: boolean; unit?: string /* nur Zutaten: kg, Liter … */ }
+export interface Move { itemId: string; qty: number; ts: number; reason: 'buy' | 'count' | 'use' /* verbraucht */ | 'start' /* war beim Anlegen schon da */ }
 export interface Line { itemId: string; name: string; qty: number; price: number; cost: number; off?: number /* Rabatt auf die ganze Zeile */; offer?: string /* Name der Aktion */ }
 export type Pay = 'cash' | 'card' | 'tab'
 export interface Sale { ts: number; lines: Line[]; total: number; pay: Pay; personId?: string; seller?: string; void?: boolean }

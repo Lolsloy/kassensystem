@@ -4,7 +4,7 @@ import { date, money, parseMoney, time } from '../lib/format'
 import { forecasts } from '../lib/stats'
 import { add, patch, remove, useKasse } from '../lib/store'
 import { Empty, Field, Modal, Pic, toast } from '../ui/base'
-import { Heatmap, Hero, Paid, PAY, Sellers, TopList, useRange, Verlauf, Why } from '../ui/StatBlocks'
+import { Heatmap, Hero, Paid, PAY, Sellers, TopList, UsageBlock, useRange, Verlauf, Why } from '../ui/StatBlocks'
 import { lasts } from './Artikel'
 
 
@@ -26,7 +26,7 @@ export function Statistik() {
       <div className="bar"><h1>Statistik</h1>
         {rangeBar}
       </div>
-      {!m.sales.length && !m.expenses.length ? <Empty icon="party-popper" title="Hier wächst deine Statistik"><p>Nach dem ersten Verkauf siehst du dein Plus, deine Renner und was bald ausgeht.</p><a className="btn main" href="#kasse">Zur Kasse</a></Empty> : <div className="stats">
+      {!m.sales.length && !m.expenses.length && !m.ingredients.length ? <Empty icon="party-popper" title="Hier wächst deine Statistik"><p>Nach dem ersten Verkauf siehst du dein Plus, deine Renner und was bald ausgeht.</p><a className="btn main" href="#kasse">Zur Kasse</a></Empty> : <div className="stats">
         <Hero m={m} r={r} />
         <Verlauf m={m} r={r} />
         <section className="card"><div className="card-head"><h2>Bald leer</h2><a className="link" href="#einkauf">Einkaufsliste</a></div>
@@ -35,6 +35,7 @@ export function Statistik() {
         <Why m={m} r={r} />
         <Paid m={m} r={r} />
         <TopList m={m} r={r} />
+        <UsageBlock m={m} r={r} />
         <Sellers m={m} r={r} />
         <Heatmap m={m} />
         <section className="card"><div className="card-head"><h2>Ausgaben</h2><button className="btn" onClick={() => setExp(true)}><Plus size={18} />Neu</button></div>

@@ -1,10 +1,12 @@
 import { fold } from './name'
+import { ZUTATEN } from './types'
 import type { Category, Debt, Expense, Item, Move, Offer, Order, Person, Row, Sale, Settings, Want, With } from './types'
 
 export interface Model {
   settings: Settings
   categories: With<Category>[]
-  items: With<Item>[]
+  items: With<Item>[] // was verkauft wird
+  ingredients: With<Item>[] // Zutaten, werden nur verbraucht
   /** auch gelöschte Artikel, damit alte Verkäufe ihr Bild behalten */
   itemById: Map<string, With<Item>>
   sales: With<Sale>[] // neueste zuerst, Stornos inklusive
@@ -25,7 +27,7 @@ export interface Model {
 export function derive(all: Iterable<Row>): Model {
   const m: Model = {
     settings: { name: 'Mein Stand', currency: 'EUR', goal: 0, horizon: 3, limit: 1000 },
-    categories: [], items: [], itemById: new Map(), sales: [], valid: [], people: [], debts: [], expenses: [], moves: [], offers: [], wants: [], orders: [],
+    categories: [], items: [], ingredients: [], itemById: new Map(), sales: [], valid: [], people: [], debts: [], expenses: [], moves: [], offers: [], wants: [], orders: [],
     stock: new Map(), balance: new Map(),
   }
   for (const r of all) {
@@ -34,7 +36,7 @@ export function derive(all: Iterable<Row>): Model {
     if (r.deleted) continue
     if (r.kind === 'settings') m.settings = { ...m.settings, ...r.data }
     else if (r.kind === 'category') m.categories.push(v)
-    else if (r.kind === 'item') m.items.push(v)
+    else if (r.kind === 'item') (v.categoryId === ZUTATEN ? m.ingredients : m.items).push(v)
     else if (r.kind === 'sale') m.sales.push(v)
     else if (r.kind === 'person') m.people.push(v)
     else if (r.kind === 'debt') m.debts.push(v)
@@ -56,6 +58,7 @@ export function derive(all: Iterable<Row>): Model {
   }
   m.categories.sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'de'))
   m.items.sort((a, b) => a.name.localeCompare(b.name, 'de'))
+  m.ingredients.sort((a, b) => a.name.localeCompare(b.name, 'de'))
   m.people.sort((a, b) => a.name.localeCompare(b.name, 'de'))
   const byTime = (a: { ts: number }, b: { ts: number }) => b.ts - a.ts
   m.sales.sort(byTime); m.debts.sort(byTime); m.expenses.sort(byTime); m.moves.sort(byTime); m.wants.sort(byTime)

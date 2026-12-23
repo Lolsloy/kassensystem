@@ -26,15 +26,15 @@ export function LookPicker({ value, onChange, name, color }: { value: Look; onCh
   const run = useRef(0), [drawing, setDrawing] = useState(false)
   const { model, meta } = useKasse(), hidden = model.settings.hidden ?? []
   const [del, setDel] = useState(false), [ask, setAsk] = useState('')
-  const users = (src: string) => [...model.items, ...model.categories].filter(x => x.image === src)
+  const users = (src: string) => [...model.items, ...model.ingredients, ...model.categories].filter(x => x.image === src)
   const hide = (list: string[]) => patch('settings', meta!.standId, { hidden: list })
   const drop = (src: string) => {
-    model.items.filter(x => x.image === src).forEach(x => patch('item', x.id, { image: undefined, cut: undefined }))
+    [...model.items, ...model.ingredients].filter(x => x.image === src).forEach(x => patch('item', x.id, { image: undefined, cut: undefined }))
     model.categories.filter(x => x.image === src).forEach(x => patch('category', x.id, { image: undefined, cut: undefined }))
     if (value.image === src) onChange({})
     setAsk(''); toast('Icon gelöscht')
   }
-  const mine = [...new Set([...model.items, ...model.categories].flatMap(x => (x.cut && x.image ? [x.image] : [])))].filter(() => !q)
+  const mine = [...new Set([...model.items, ...model.ingredients, ...model.categories].flatMap(x => (x.cut && x.image ? [x.image] : [])))].filter(() => !q)
   const make = async (src: string, kind: 'photo' | Cut, lv = level) => {
     setLook(kind); setLevel(lv)
     const id = ++run.current

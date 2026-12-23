@@ -1,6 +1,6 @@
 import type { Model } from './model'
 import { fold } from './name'
-import type { Item, Sale, With } from './types'
+import { ZUTATEN, type Item, type Sale, type With } from './types'
 
 export const DAY = 86400000
 export const dayStart = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime() }
@@ -228,4 +228,18 @@ export function hours(m: Model, from: number, to: number) {
   const curve = Array.from({ length: used.at(-1)! - used[0] + 1 }, (_, i) => ({ hour: used[0] + i, revenue: sum[used[0] + i] / n, count: count[used[0] + i] / n }))
   const byRev = [...curve].sort((a, b) => b.revenue - a.revenue)
   return { days: n, curve, best: byRev[0], worst: byRev.at(-1)!, first: all.reduce((a, d) => a + d.first, 0) / n, last: all.reduce((a, d) => a + d.last, 0) / n }
+}
+
+export interface Usage { item: With<Item>; ingredient: boolean; start: number; bought: number; sold: number; used: number /* verbraucht oder Schwund */; found: number /* beim Zählen mehr da als gedacht */; end: number }
+/** Was war da, was kam dazu, was ging weg? Für Zutaten und alle Artikel mit Bestand. Es gilt immer: start + bought + found − sold − used = end. */
+export function usage(m: Model, from: number, to: number): Usage[] {
+  const live = new Set([...m.items, ...m.ingredients].map(i => i.id)), map = new Map<string, Usage & { net: number }>()
+  m.itemById.forEach((item, id) => { const ingredient = item.categoryId === ZUTATEN; if (item.track || ingredient) map.set(id, { item: { ...item, id }, ingredient, start: 0, bought: 0, sold: 0, used: 0, found: 0, end: 0, net: 0 }) })
+  for (const x of m.moves) { const u = map.get(x.itemId); if (!u || x.ts >= to) continue
+    if (x.ts < from || x.reason === 'start') u.start += x.qty; else if (x.reason === 'buy') u.bought += x.qty; else u.net += x.qty }
+  for (const s of m.valid) if (s.ts < to) for (const l of s.lines) { const u = map.get(l.itemId); if (!u) continue; if (s.ts < from) u.start -= l.qty; else u.sold += l.qty }
+  const r = (n: number) => Math.round(n * 1000) / 1000 || 0
+  return [...map.values()].map(({ net, ...u }) => ({ ...u, start: r(u.start), bought: r(u.bought), sold: r(u.sold), used: r(Math.max(0, -net)), found: r(Math.max(0, net)), end: r(u.start + u.bought + net - u.sold) }))
+    .filter(u => u.bought || u.sold || u.used || u.found || (live.has(u.item.id) && (u.start || u.end)))
+    .sort((a, b) => +b.ingredient - +a.ingredient || b.sold + b.used - a.sold - a.used || a.item.name.localeCompare(b.item.name, 'de'))
 }

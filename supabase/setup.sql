@@ -365,7 +365,8 @@ begin
     'items', (select coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'name', r.data->'name', 'categoryId', r.data->'categoryId', 'full', r.data->'price', 'icon', r.data->'icon', 'image', r.data->'image', 'cut', r.data->'cut',
           -- nur „fast leer“ verraten, nicht den ganzen Bestand
           'left', case when (r.data->>'track')::boolean and k.qty <= 5 then greatest(0, floor(k.qty)) end) || public.kasse_shop_price(p_stand, r.id, r.data) order by r.data->>'name', r.id), '[]')
-      from public.kasse_rows r left join public.kasse_shop_stock(p_stand) k on k.item = r.id::text where r.stand_id = p_stand and r.kind = 'item' and not r.deleted));
+      from public.kasse_rows r left join public.kasse_shop_stock(p_stand) k on k.item = r.id::text where r.stand_id = p_stand and r.kind = 'item' and not r.deleted
+        and r.data->>'categoryId' is distinct from 'zutaten')); -- Zutaten gehen Kunden nichts an
   v_tag := md5(v::text);
   return case when v_tag = p_tag then jsonb_build_object('tag', v_tag) else v || jsonb_build_object('tag', v_tag) end;
 end $$;
@@ -462,7 +463,7 @@ begin
   if jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items) not between 1 and 50 then raise exception 'bad_order'; end if;
   if (select count(*) from public.kasse_rows where stand_id = p_stand and kind = 'order' and not deleted and data->>'status' in ('new', 'making', 'ready') and w->'ids' ? (data->>'personId')) >= 5 then raise exception 'too_many_open'; end if;
   for x in select e.id, e.qty, r.data from (select (i->>'id')::uuid as id, sum((i->>'qty')::int) as qty, min((i->>'qty')::int) as low from jsonb_array_elements(p_items) i group by 1) e
-      left join public.kasse_rows r on r.stand_id = p_stand and r.id = e.id and r.kind = 'item' and not r.deleted and e.low > 0 order by r.data->>'name', e.id loop
+      left join public.kasse_rows r on r.stand_id = p_stand and r.id = e.id and r.kind = 'item' and not r.deleted and r.data->>'categoryId' is distinct from 'zutaten' and e.low > 0 order by r.data->>'name', e.id loop
     if x.data is null or x.qty not between 1 and 50 then raise exception 'item_gone'; end if;
     if (x.data->>'track')::boolean then
       select k.qty into v_left from public.kasse_shop_stock(p_stand) k where k.item = x.id::text;

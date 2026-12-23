@@ -12,7 +12,7 @@ import { heavy } from '../lib/model'
 import { topItems, totals, shopping } from '../lib/stats'
 import { joinStand, useKasse } from '../lib/store'
 import { Empty, Field, Modal, Pic, Seg, toast } from '../ui/base'
-import { Bar, Heatmap, Hero, Hours, Paid, Sellers, TopList, useRange, Verlauf, Why, type Range } from '../ui/StatBlocks'
+import { Bar, Heatmap, Hero, Hours, Paid, Sellers, TopList, UsageBlock, useRange, Verlauf, Why, type Range } from '../ui/StatBlocks'
 import { useNow } from '../ui/Offers'
 import { PinReset } from '../ui/PinReset'
 import { Facts, History } from '../ui/History'
@@ -79,6 +79,7 @@ function Board({ stalls, code, error }: { stalls: Stall[]; code: string; error: 
         <Stocks stalls={shown} />
         <Hours m={m} r={r} stalls={shown} />
         <Matrix stalls={shown} r={r} />
+        <UsageBlock m={m} r={r} />
         <TopList m={m} r={r} />
         <Paid m={m} r={r} />
         <Heatmap m={m} />
@@ -114,7 +115,7 @@ function Stocks({ stalls }: { stalls: Stall[] }) {
   const low = stalls.flatMap(s => { const x = shopping(s.model); return [...x.out, ...x.soon].map(b => ({ f: b.f, s })) })
   low.sort((a, b) => a.f.daysLeft - b.f.daysLeft)
   const own = stalls.flatMap(s => s.model.wants.filter(w => !w.done).map(w => ({ w, s })))
-  return <section className="card"><div className="card-head"><h2>Einkaufen</h2>{low.length + own.length > 0 && <button className="btn" onClick={() => copyText(stalls.map(s => shoppingText(s.model)).join('\n\n'), 'Einkaufsliste kopiert')}><Copy size={18} />Liste kopieren</button>}</div>{low.length + own.length ? <ul className="rows tallrows">{low.map(({ f, s }) => <li key={f.item.id}><Pic look={f.item} name={f.item.name} size={38} /><div className="grow"><b>{f.item.name}</b>{stalls.length > 1 && <small>{s.name}</small>}<small className={'lvl ' + f.level}>{lasts(f)}</small></div>{f.buy > 0 && <strong className="need">{f.buy}<small>kaufen</small></strong>}</li>)}{own.map(({ w, s }) => <li key={w.id}><Pic name={w.name} size={38} /><div className="grow"><b>{w.name}</b><small>{[stalls.length > 1 && s.name, w.qty, 'selbst eingetragen'].filter(Boolean).join(', ')}</small></div></li>)}</ul> : <p className="muted">Überall ist genug da.</p>}</section>
+  return <section className="card"><div className="card-head"><h2>Einkaufen</h2>{low.length + own.length > 0 && <button className="btn" onClick={() => copyText(stalls.map(s => shoppingText(s.model)).join('\n\n'), 'Einkaufsliste kopiert')}><Copy size={18} />Liste kopieren</button>}</div>{low.length + own.length ? <ul className="rows tallrows">{low.map(({ f, s }) => <li key={s.id + f.item.id}><Pic look={f.item} name={f.item.name} size={38} /><div className="grow"><b>{f.item.name}</b>{stalls.length > 1 && <small>{s.name}</small>}<small className={'lvl ' + f.level}>{lasts(f)}</small></div>{f.buy > 0 && <strong className="need">{f.buy}<small>kaufen</small></strong>}</li>)}{own.map(({ w, s }) => <li key={w.id}><Pic name={w.name} size={38} /><div className="grow"><b>{w.name}</b><small>{[stalls.length > 1 && s.name, w.qty, 'selbst eingetragen'].filter(Boolean).join(', ')}</small></div></li>)}</ul> : <p className="muted">Überall ist genug da.</p>}</section>
 }
 
 function Matrix({ stalls, r }: { stalls: Stall[]; r: Range }) {

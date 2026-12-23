@@ -1,5 +1,14 @@
 [
   {
+    "v": 9,
+    "date": "2026-12-23",
+    "items": [
+      { "icon": "salt", "title": "Zutaten", "text": "Unter „Artikel“ gibt es jetzt „Zutaten“. Kunden sehen sie nicht. In der Statistik steht, wie viel ihr verbraucht und nachgekauft habt, auch als Tabelle." },
+      { "icon": "money-with-wings", "title": "Rückgeld als Guthaben", "text": "Will jemand sein Rückgeld nicht oder nur einen Teil? Tippe nach dem Kassieren auf „Rest als Guthaben behalten“." },
+      { "icon": "star", "title": "Von Datum bis Datum", "text": "In der Statistik kannst du mit „Von – bis“ genau die Tage wählen, die du sehen willst. Beim Admin auch." }
+    ]
+  },
+  {
     "v": 8,
     "date": "2026-12-23",
     "items": [

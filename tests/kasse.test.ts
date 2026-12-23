@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { makeCloud, type Cloud } from '../src/lib/cloud'
 import { derive, heavy } from '../src/lib/model'
-import { addDays, dayStart, forecasts, dayKey, hours, openDays, paidIn, sellers, shopping, topItems, totals, why } from '../src/lib/stats'
+import { addDays, dayStart, forecasts, dayKey, hours, openDays, paidIn, sellers, shopping, topItems, totals, usage, why } from '../src/lib/stats'
 import type { Row } from '../src/lib/types'
 // @ts-ignore reines JS-Skript
 import { startCloud } from '../scripts/local-cloud.mjs'
@@ -24,6 +24,25 @@ const sale = (day: number, qty: number, more = {}) => mk('sale', { ts: addDays(n
 const stock = (qty: number, day = -30) => mk('move', { itemId: cola, qty, ts: addDays(now, day), reason: 'buy' })
 
 describe('Berechnung', () => {
+  it('Zutaten: Anfang, Nachkauf, Verbrauch und Ende gehen auf, auch in der Zentrale', () => {
+    type Id = ReturnType<typeof id>; const mk1 = (unit: string, cid: Id, zid: Id) => [mk('item', { name: 'Cola', categoryId: '', price: 250, cost: 80, track: true }, cid), mk('item', { name: 'Mehl', categoryId: 'zutaten', price: 0, cost: 90, track: true, unit }, zid)]
+    const mv = (itemId: string, qty: number, day: number, reason: string) => mk('move', { itemId, qty, ts: addDays(now, day), reason })
+    const z = id(), rows = [...mk1('kg', cola, z), mv(z, 5, -4, 'start'), mv(z, -0.1, -3, 'use'), mv(z, -0.2, -3, 'use'), mv(z, 2.5, -1, 'buy'), mv(z, -3, 0, 'count'), mv(z, 9, 1, 'buy'), stock(20), sale(-3, 2), sale(-1, 3), sale(0, 4), sale(0, 1, { void: true }), mv(cola, -2, 0, 'count'), mv(cola, 10, 0, 'buy')]
+    const m = derive(rows), day = dayStart(now), get = (x: typeof m, from: number, to: number) => new Map(usage(x, from, to).map(u => [u.item.name, u]))
+    expect(m.items.map(i => i.name)).toEqual(['Cola']); expect(m.ingredients.map(i => i.name)).toEqual(['Mehl'])
+    expect(forecasts(m, now).map(f => f.item.name)).toEqual(['Cola']) // Zutaten stören die Prognose nicht
+    const u = get(m, addDays(day, -1), addDays(day, 1))
+    expect(u.get('Mehl')).toMatchObject({ ingredient: true, start: 4.7, bought: 2.5, used: 3, sold: 0, end: 4.2 })
+    expect(u.get('Cola')).toMatchObject({ ingredient: false, start: 18, bought: 10, sold: 7, used: 2, end: 19 })
+    // angelegt im Zeitraum: war schon da, nicht nachgekauft
+    expect(get(m, addDays(day, -5), addDays(day, 1)).get('Mehl')).toMatchObject({ start: 5, bought: 2.5, used: 3.3, end: 4.2 })
+    expect(get(derive([...mk1('kg', cola, z), mv(z, 4, 0, 'count')]), day, addDays(day, 1)).get('Mehl')).toMatchObject({ used: 0, found: 4, end: 4 })
+    // zweiter Stand: gleiche Zutat wird addiert, andere Einheit bleibt getrennt, Prognose stimmt weiter
+    const c2 = id(), z2 = id(), z3 = id(), two = [...mk1('kg', c2, z2), mk('item', { name: 'Mehl', categoryId: 'zutaten', price: 0, cost: 0, track: true, unit: 'Packungen' }, z3), mv(z2, 1, 0, 'buy'), mv(z3, 7, 0, 'buy'), mv(c2, 6, -9, 'buy'), mk('sale', { ts: addDays(now, -1), lines: [{ itemId: c2, name: 'Cola', qty: 3, price: 250, cost: 80 }], total: 750, pay: 'cash' })]
+    const stalls = align([{ id: 'a', code: '', name: 'A', model: m }, { id: 'b', code: '', name: 'B', model: derive(two) }]), all = usage(merge(stalls), addDays(day, -1), addDays(day, 1))
+    expect(all.filter(x => x.ingredient).map(x => [x.item.unit, x.bought]).sort()).toEqual([['Packungen', 7], ['kg', 3.5]]); expect(all.find(x => x.item.name === 'Cola')!.sold).toBe(10)
+    const f = (x: typeof m) => forecasts(x, now).map(({ item: _, ...rest }) => rest); expect(f(stalls[1].model)).toEqual(f(derive(two)))
+  })
   it('Bestand, Plus und Schulden stimmen, Storno nimmt alles zurück', () => {
     const rows = [item, stock(20), sale(0, 2), sale(0, 3, { pay: 'tab', personId: max }), sale(0, 4, { pay: 'tab', personId: max, void: true }),
       mk('debt', { personId: max, amount: -250, ts: now }), mk('expense', { amount: 100, note: 'Eis', ts: now })]
@@ -190,6 +209,14 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     expect([p.rows.length, p.more]).toEqual([400, true])
     const q = await a.pull('BBBBB-BBBBB', p.rows.at(-1)!.rev)
     expect([q.rows.length, q.more]).toEqual([201, false])
+  })
+  it('Zutaten bleiben vor Kunden verborgen und lassen sich nicht bestellen', async () => {
+    const S = id(), C = 'ZZZZZ-ZZZZZ', mehl = id(), brot = id(); await a.create(S, C)
+    await a.push(C, [mk('settings', { name: 'Z', currency: 'EUR', orders: true }, S), mk('item', { name: 'Mehl', categoryId: 'zutaten', price: 0, cost: 90, track: true, unit: 'kg' }, mehl), mk('move', { itemId: mehl, qty: 2.5, ts: 1, reason: 'start' }), mk('item', { name: 'Brot', categoryId: '', price: 200, cost: 0, track: false }, brot)])
+    const s = await a.shop(S, '') as any; expect(s.items.map((i: any) => i.name)).toEqual(['Brot']); expect(JSON.stringify(s)).not.toMatch(/Mehl|zutaten/i)
+    const t = (await a.shopLogin(S, 'Ida', 'Wolf', '1111')).id!
+    await expect(a.shopOrder(S, t, id(), [{ id: mehl, qty: 1 }], '', 0)).rejects.toThrow('item_gone')
+    await a.shopOrder(S, t, id(), [{ id: brot, qty: 1 }], '', 200)
   })
   it('Bestellen: Preis und Vorrat prüft die Datenbank, gebucht wird aufs Konto', async () => {
     const S = id(), C = 'QQQQQ-QQQQQ', pizza = id(), geheim = id(), cat = id()

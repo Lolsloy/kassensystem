@@ -1,25 +1,27 @@
 import { motion } from 'motion/react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download } from 'lucide-react'
 import { useState } from 'react'
 import { date, money, num, time } from '../lib/format'
 import type { Model } from '../lib/model'
-import { addDays, dayStart, habits, heat, hours, paidIn, perDay, perHour, sellers, topItems, totals, why } from '../lib/stats'
+import { addDays, DAY, dayKey, dayStart, keyDay, usage, habits, heat, hours, paidIn, perDay, perHour, sellers, topItems, totals, why } from '../lib/stats'
 import { Columns, HourLine } from './Chart'
 import { Count, Modal, Pic, Seg } from './base'
 
 export const WD = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag']
 export const PAY = { cash: 'Bar', card: 'Karte', tab: 'Auf Konto' }
-export interface Range { span: 1 | 5; day: number; from: number; to: number; isToday: boolean; word: string }
+export interface Range { span: number /* Tage */; day: number; from: number; to: number; isToday: boolean; word: string }
 
 const short = { day: 'numeric', month: 'numeric' } as const
 export function useRange() {
   const today = dayStart(Date.now())
-  const [span, setSpan] = useState<1 | 5>(1), [day, setDay] = useState(today)
+  const [mode, setMode] = useState<1 | 5 | 0>(1), [last, setDay] = useState(today), [own, setOwn] = useState<[string, string]>([dayKey(addDays(today, -2)), dayKey(today)])
+  // Eigener Zeitraum: beide Tage zählen ganz mit, vertauschte Daten werden umgedreht
+  const [a, b] = own.map(keyDay).sort((x, y) => x - y), day = mode ? last : b, span = mode || Math.round((addDays(b, 1) - a) / DAY)
   const to = addDays(day, 1), isToday = span === 1 && day === today
-  const range: Range = { span, day, to, from: addDays(to, -span), isToday, word: span === 1 ? (isToday ? 'heute' : 'an diesem Tag') : `in ${span} Tagen` }
+  const range: Range = { span, day, to, from: addDays(to, -span), isToday, word: span === 1 ? (isToday ? 'heute' : 'an diesem Tag') : mode ? `in ${span} Tagen` : `vom ${date(a, short)} bis ${date(b, short)}` }
   const bar = <>
-    <Seg label="Zeitraum" value={span} onChange={setSpan} options={[[1, 'Tag'], [5, '5 Tage']]} />
-    {<div className="daynav"><button className="round" aria-label={span === 1 ? 'Tag zurück' : '5 Tage zurück'} onClick={() => setDay(addDays(day, -span))}><ChevronLeft size={20} /></button><b>{isToday ? 'Heute' : span === 1 ? date(day) : `${date(range.from, short)} bis ${date(day, short)}`}</b><button className="round" aria-label={span === 1 ? 'Tag vor' : '5 Tage vor'} disabled={day === today} onClick={() => setDay(Math.min(today, addDays(day, span)))}><ChevronRight size={20} /></button></div>}
+    <Seg label="Zeitraum" value={mode} onChange={setMode} options={[[1, 'Tag'], [5, '5 Tage'], [0, 'Von – bis']]} />
+    {!mode ? <div className="fromto">{(['Von', 'Bis'] as const).map((l, i) => <label key={l}><span>{l}</span><input type="date" value={own[i]} max={dayKey(today)} onChange={e => { const v = e.target.value; if (/^20\d\d-/.test(v)) setOwn(o => (i ? [o[0], v] : [v, o[1]])) }} /></label>)}</div> : <div className="daynav"><button className="round" aria-label={span === 1 ? 'Tag zurück' : '5 Tage zurück'} onClick={() => setDay(addDays(day, -span))}><ChevronLeft size={20} /></button><b>{isToday ? 'Heute' : span === 1 ? date(day) : `${date(range.from, short)} bis ${date(day, short)}`}</b><button className="round" aria-label={span === 1 ? 'Tag vor' : '5 Tage vor'} disabled={day === today} onClick={() => setDay(Math.min(today, addDays(day, span)))}><ChevronRight size={20} /></button></div>}
   </>
   return [range, bar] as const
 }
@@ -33,7 +35,7 @@ export function Hero({ m, r }: P) {
   const diff = base > 0 && !isToday ? Math.round((t.plus - base) / base * 100) : null
   return (
     <section className="hero">
-      <div><span>{span === 1 ? (isToday ? 'Plus heute' : 'Plus an diesem Tag') : `Plus in ${span} Tagen`}</span><strong className={t.plus < 0 ? 'neg' : ''}><Count value={t.plus} format={money} /></strong>
+      <div><span>{span === 1 ? (isToday ? 'Plus heute' : 'Plus an diesem Tag') : `Plus ${r.word}`}</span><strong className={t.plus < 0 ? 'neg' : ''}><Count value={t.plus} format={money} /></strong>
         <p>{diff !== null ? `${diff >= 0 ? '▲' : '▼'} ${Math.abs(diff)} % ${span === 1 ? 'gegenüber deinem Schnitt' : `gegenüber den ${span} Tagen davor`}` : isToday && base > 0 ? `Dein Schnitt liegt bei ${money(base)} pro Verkaufstag` : 'Umsatz minus Einkauf und Ausgaben'}</p></div>
       {goal > 0 && span === 1 && <div className="ring" role="img" aria-label={`${Math.round(t.revenue / goal * 100)} Prozent vom Tagesziel`}><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" /><motion.circle className="fg" cx="50" cy="50" r="42" initial={{ pathLength: 0 }} animate={{ pathLength: Math.min(1, t.revenue / goal) }} transition={{ duration: 1, ease: 'easeOut' }} /></svg><b>{Math.round(t.revenue / goal * 100)} %</b><small>Tagesziel</small></div>}
       <dl>
@@ -133,5 +135,27 @@ export function Hours({ m, r, stalls }: P & { stalls: { id: string; name: string
         {stalls.map(s => { const x = hours(s.model, r.from, r.to); return <tr key={s.id}><td><b>{s.name}</b></td>{x ? <><td>{clock(x.first)} bis {clock(x.last)}</td><td>{x.best.hour} bis {x.best.hour + 1} Uhr</td><td>{x.curve.length > 1 ? `${x.worst.hour} bis ${x.worst.hour + 1} Uhr` : '–'}</td><td>{x.days}</td></> : <td colSpan={4}>Keine Verkäufe</td>}</tr> })}
       </tbody></table></div>
       <p className="muted small">Gearbeitet heißt: vom ersten bis zum letzten Verkauf.{h.days > 1 ? ' Die Linie zeigt den Schnitt pro Verkaufstag.' : ''}</p></>}
+  </section>
+}
+
+/** Was wurde verbraucht, was nachgekauft? Zutaten und Artikel, als Balken oder Tabelle. */
+export function UsageBlock({ m, r }: P) {
+  const all = usage(m, r.from, r.to), [kind, setKind] = useState<'all' | 'ing' | 'item'>('all'), [table, setTable] = useState(false), [more, setMore] = useState(false)
+  const list = all.filter(u => kind === 'all' || u.ingredient === (kind === 'ing')), shown = more || table ? list : list.slice(0, 8)
+  const q = (n: number, u: (typeof all)[number]) => num(n, 2) + (u.ingredient && u.item.unit ? ' ' + u.item.unit : ''), gone = (u: (typeof all)[number]) => Math.round((u.sold + u.used) * 1000) / 1000
+  const csv = () => {
+    const s = (t: string) => `"${(/^[=+\-@\t]/.test(t) ? "'" + t : t).replace(/"/g, '""')}"`, n = (v: number) => String(v).replace('.', ',')
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + ['Name;Art;Einheit;Am Anfang;Nachgekauft;Verkauft;Verbraucht oder Schwund;Beim Zählen mehr;Am Ende', ...list.map(u => [s(u.item.name), u.ingredient ? 'Zutat' : 'Artikel', s(u.ingredient ? u.item.unit ?? '' : 'Stück'), n(u.start), n(u.bought), n(u.sold), n(u.used), n(u.found), n(u.end)].join(';'))].join('\r\n')], { type: 'text/csv' })); a.download = 'verbrauch.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  }
+  return <section className="card full"><div className="card-head"><h2>Verbraucht und nachgekauft</h2><Seg label="Was zeigen" value={kind} onChange={setKind} options={[['all', 'Alles'], ['ing', 'Zutaten'], ['item', 'Artikel']]} /><button className="btn" disabled={!list.length} onClick={csv}><Download size={18} />Für Excel</button></div>
+    {!list.length ? <p className="muted">{kind === 'ing' ? 'Noch keine Zutaten mit Bestand. Leg sie unter „Artikel“ in der Kategorie „Zutaten“ an.' : `Nichts verbraucht oder nachgekauft ${r.word}.`}</p> : <div className="chart">
+      <div className="legend">{!table && <><span><i style={{ background: 'var(--rev)' }} />Verbraucht</span><span><i style={{ background: 'var(--plus)' }} />Nachgekauft</span></>}<button className="link" onClick={() => setTable(!table)}>{table ? 'Als Diagramm' : 'Als Tabelle'}</button></div>
+      {table ? <div className="tablewrap matrix usetable"><table><thead><tr><th>Name</th><th>Verbraucht</th><th>Nachgekauft</th><th>Noch da</th><th>Am Anfang</th></tr></thead><tbody>
+        {list.map(u => <tr key={u.item.id}><td>{u.item.name}<small className="muted"> {u.ingredient ? 'Zutat' : 'Artikel'}</small></td><td>{gone(u) ? q(gone(u), u) : '–'}{!u.ingredient && u.used > 0 && <small className="muted"> ({num(u.used, 2)} Schwund)</small>}</td><td>{u.bought ? q(u.bought, u) : '–'}</td><td><b>{q(u.end, u)}</b>{u.found > 0 && <small className="muted"> ({num(u.found, 2)} mehr gezählt)</small>}</td><td>{q(u.start, u)}</td></tr>)}</tbody></table></div>
+      : <ol className="top usage">{shown.map((u, i) => { const max = Math.max(gone(u), u.bought) || 1
+        return <li key={u.item.id}><Pic look={u.item} name={u.item.name} size={42} /><div className="grow"><div className="top-text"><b>{u.item.name}</b><span>noch {q(u.end, u)}</span></div>
+          {([['rev', gone(u), 'Verbraucht'], ['plus', u.bought, 'Nachgekauft']] as const).map(([c, v, l]) => <div className="ubar" key={c} title={`${l}: ${q(v, u)}`}><i><motion.u style={{ background: `var(--${c})` }} initial={{ width: 0 }} animate={{ width: v / max * 100 + '%' }} transition={{ delay: Math.min(i, 8) * 0.04, type: 'spring', stiffness: 120, damping: 20 }} /></i><span aria-label={`${l}: ${q(v, u)}`}>{q(v, u)}</span></div>)}</div></li> })}</ol>}
+      {!table && list.length > 8 && <button className="link" onClick={() => setMore(!more)}>{more ? 'Weniger anzeigen' : `Alle ${list.length} anzeigen`}</button>}
+      <p className="muted small">{table ? 'Bei Artikeln zählt als verbraucht, was verkauft wurde oder beim Zählen gefehlt hat.' : 'Die Balken vergleichen immer nur innerhalb einer Zeile, weil kg und Stück nicht zusammenpassen.'}</p></div>}
   </section>
 }

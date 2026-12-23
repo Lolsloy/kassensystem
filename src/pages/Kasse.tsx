@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { Banknote, Check, CreditCard, Minus, NotebookPen, Percent, Plus, Search, Tag, Trash2, UserPlus, UserRound, X } from 'lucide-react'
+import { Banknote, Check, CreditCard, Minus, NotebookPen, Percent, Plus, Search, Tag, Trash2, UserPlus, UserRound, WalletCards, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { addFree, change, setCart, useCart } from '../lib/cart'
 import { search } from '../lib/search'
@@ -7,7 +7,7 @@ import { money, num, parseMoney, same } from '../lib/format'
 import { heavy } from '../lib/model'
 import { lineSum, priceCart, priceNow, saleLine, when, type Bon } from '../lib/offers'
 import { addDays, dayStart, forecasts, totals } from '../lib/stats'
-import { add, patch, sync, useKasse } from '../lib/store'
+import { add, patch, remove, sync, useKasse } from '../lib/store'
 import type { Pay } from '../lib/types'
 import { Awning } from '../ui/Awning'
 import { Count, Empty, Field, Modal, Pic, toast } from '../ui/base'
@@ -140,7 +140,7 @@ function Checkout({ bon, onDone }: { bon: Bon; onDone: () => void }) {
   // bleibt stehen, wenn der Bon geleert wird oder eine Aktion gerade endet
   const [{ lines, total }] = useState(bon), [back] = useState(cart), saved = lines.reduce((a, l) => a + l.price * l.qty - lineSum(l), 0)
   const [pay, setPay] = useState<Pay>('cash'), [given, setGiven] = useState(''), [q, setQ] = useState('')
-  const [done, setDone] = useState<{ id: string; back: number; who?: string; after?: number } | null>(null)
+  const [done, setDone] = useState<{ id: string; back: number; who?: string; after?: number; kept?: Kept } | null>(null), [keep, setKeep] = useState(false)
   useEffect(() => { sync() }, [pay]) // vor dem Buchen die neuesten Kontostände holen
   const got = parseMoney(given)
   const finish = (kind: Pay, change = 0, person?: { id: string; name: string }) => {
@@ -148,13 +148,15 @@ function Checkout({ bon, onDone }: { bon: Bon; onDone: () => void }) {
     setCart([])
     setDone({ id, back: change, who: person?.name, after: person && (m.balance.get(person.id) ?? 0) + total })
   }
+  if (done && keep) return <KeepChange change={done.back} onBack={() => setKeep(false)} onDone={kept => { setDone({ ...done, kept }); setKeep(false) }} />
   if (done) return (
     <div className="done">
       <motion.div className="tick" initial={{ scale: 0, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 14 }}><Check size={54} strokeWidth={3} /></motion.div>
       {Array.from({ length: 14 }, (_, i) => <motion.i key={i} className="bit" initial={{ x: 0, y: 0, opacity: 1 }} animate={{ x: Math.cos(i * 0.449) * (90 + i % 3 * 35), y: Math.sin(i * 0.449) * (70 + i % 4 * 22), opacity: 0, rotate: i * 60 }} transition={{ duration: 0.9, ease: 'easeOut' }} style={{ background: ['var(--sun)', 'var(--good)', 'var(--berry)'][i % 3] }} />)}
-      {done.back > 0 ? <><p>Rückgeld</p><strong>{money(done.back)}</strong></> : <><p>{done.who ? `Vom Konto von ${done.who}` : 'Bezahlt'}</p><strong>{money(total)}</strong>{done.after !== undefined && <p>{after(done.after)}</p>}</>}
+      {done.back > 0 ? <><p>{done.kept ? 'Gib bar zurück' : 'Rückgeld'}</p><strong>{money(done.back - (done.kept?.amount ?? 0))}</strong>{done.kept && <p>{money(done.kept.amount)} für {done.kept.name} gutgeschrieben. Jetzt: {state(done.kept.after)}.</p>}</> : <><p>{done.who ? `Vom Konto von ${done.who}` : 'Bezahlt'}</p><strong>{money(total)}</strong>{done.after !== undefined && <p>{after(done.after)}</p>}</>}
       <button autoFocus className="btn main big" onClick={onDone}>Nächster Kunde</button>
-      <button className="link" onClick={() => { patch('sale', done.id, { void: true }); setCart(back.lines, back.cut); toast('Verkauf zurückgenommen, der Bon ist wieder da'); onDone() }}>Rückgängig machen</button>
+      {done.back > 0 && !done.kept && <button className="btn" onClick={() => setKeep(true)}><WalletCards size={18} />Rest als Guthaben behalten</button>}
+      <button className="link" onClick={() => { patch('sale', done.id, { void: true }); if (done.kept) remove(...done.kept.ids); setCart(back.lines, back.cut); toast('Verkauf zurückgenommen, der Bon ist wieder da'); onDone() }}>Rückgängig machen</button>
     </div>
   )
   const notes = [...new Set([500, 1000, 2000, 5000, 10000].flatMap(n => (n > total ? [n] : Math.ceil(total / n) * n > total ? [Math.ceil(total / n) * n] : [])))].sort((a, b) => a - b).slice(0, 5)
@@ -185,4 +187,30 @@ function Checkout({ bon, onDone }: { bon: Bon; onDone: () => void }) {
       </>}
     </div>
   )
+}
+
+interface Kept { amount: number; name: string; after: number; ids: string[] /* zum Zurücknehmen */ }
+/** Rückgeld ganz oder zum Teil aufs Konto schreiben: 8 € zurück, 4 € bar, 4 € Guthaben. */
+function KeepChange({ change, onBack, onDone }: { change: number; onBack: () => void; onDone: (k: Kept) => void }) {
+  const { model: m, meta } = useKasse()
+  const [cash, setCash] = useState(''), [first, setFirst] = useState(''), [last, setLast] = useState('')
+  const bar = cash.trim() ? parseMoney(cash) : 0, ok = bar !== null && bar >= 0 && bar < change, rest = ok ? change - bar : 0
+  const name = `${first} ${last}`.trim().replace(/\s+/g, ' '), known = m.people.find(p => same(p.name, name)), b = known ? m.balance.get(known.id) ?? 0 : 0
+  const hints = name && !known ? search(m.people, name, p => p.name).slice(0, 5) : [], full = !!known || (!!first.trim() && !!last.trim())
+  const pick = (n: string) => { const i = n.indexOf(' '); setFirst(i < 0 ? n : n.slice(0, i)); setLast(i < 0 ? '' : n.slice(i + 1)) }
+  const save = () => {
+    const id = known?.id ?? add('person', { name })
+    const d = add('debt', { personId: id, amount: -rest, ts: Date.now(), note: 'Rückgeld', ...(meta?.seller ? { seller: meta.seller } : {}) })
+    onDone({ amount: rest, name: known?.name ?? name, after: b - rest, ids: known ? [d] : [d, id] })
+  }
+  return <form className="pay" onSubmit={e => { e.preventDefault(); if (ok && full) save() }}>
+    <div className="pay-sum"><span>Rückgeld</span><strong>{money(change)}</strong></div>
+    <Field label="Wie viel gibst du bar zurück?" error={ok ? '' : bar === null || bar < 0 ? 'Das ist kein Betrag.' : `Es müssen weniger als ${money(change)} sein.`}><input inputMode="decimal" value={cash} onChange={e => setCash(e.target.value)} placeholder="0,00" /></Field>
+    <div className="chips"><button type="button" aria-pressed={bar === 0} onClick={() => setCash('')}>Nichts, alles Guthaben</button>{[...new Set([Math.floor(change / 200) * 100, 200, 500, 1000, 2000])].filter(n => n > 0 && n < change).sort((a, b) => a - b).map(n => <button type="button" key={n} aria-pressed={bar === n} onClick={() => setCash(String(n / 100))}>{money(n, true)}</button>)}</div>
+    <div className="pair"><Field label="Vorname"><input value={first} onChange={e => setFirst(e.target.value)} maxLength={30} autoComplete="off" /></Field><Field label="Nachname"><input value={last} onChange={e => setLast(e.target.value)} maxLength={30} autoComplete="off" /></Field></div>
+    {hints.length > 0 && <div className="chips">{hints.map(p => <button type="button" key={p.id} onClick={() => pick(p.name)}>{p.name}</button>)}</div>}
+    {ok && full && <p className="muted">{known ? `${known.name}: jetzt ${state(b)}, danach ${state(b - rest)}` : `${name} ist neu und bekommt ein Konto.`}</p>}
+    <button className="btn main big" disabled={!ok || !full}>{ok ? `${money(rest)} gutschreiben` : 'Gutschreiben'}</button>
+    <button type="button" className="btn quiet" onClick={onBack}>Doch alles bar</button>
+  </form>
 }

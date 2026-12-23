@@ -7,7 +7,7 @@ import { keyDay, openDays, planDays, shopping, type Buy } from '../lib/stats'
 import { add, patch, remove, useKasse } from '../lib/store'
 import type { Item, Want, With } from '../lib/types'
 import { Empty, Field, Modal, Pic, toast } from '../ui/base'
-import { lasts, StockForm } from './Artikel'
+import { amount, lasts, StockForm } from './Artikel'
 
 const days = (n: number) => (n === 1 ? '1 Verkaufstag' : `${n} Verkaufstage`)
 export function shoppingText(m: Model, h = planDays(m)) {
@@ -51,7 +51,8 @@ function Wants() {
   }
   // Früher Gekauftes zuerst, das geht meistens wieder aus
   const before = [...new Map(m.wants.filter(w => w.done).sort((a, b) => a.done! - b.done!).map(w => [w.name.toLowerCase(), w])).values()].reverse()
-  const again = [...before.map(w => ({ name: w.name, qty: w.qty, price: w.price })), ...IDEAS.filter(n => !before.some(w => same(w.name, n))).map(n => ({ name: n, qty: undefined, price: undefined }))].filter(x => !open.some(w => same(w.name, x.name))).slice(0, 7)
+  const empty = m.ingredients.filter(i => (m.stock.get(i.id) ?? 0) <= 0).map(i => ({ name: i.name, qty: undefined, price: undefined }))
+  const again = [...empty, ...before.filter(w => !empty.some(i => same(i.name, w.name))).map(w => ({ name: w.name, qty: w.qty, price: w.price })), ...IDEAS.filter(n => ![...empty, ...before].some(w => same(w.name, n))).map(n => ({ name: n, qty: undefined, price: undefined }))].filter(x => !open.some(w => same(w.name, x.name))).slice(0, 7)
   return <section className="card wants"><h2>Selbst eingetragen</h2>
     <form onSubmit={e => { e.preventDefault(); if (!name.trim() || bad) return; put(name.trim(), qty.trim(), c!); setName(''); setQty(''); setPrice('') }}>
       <Field label="Was fehlt noch?"><input value={name} onChange={e => setName(e.target.value)} maxLength={40} placeholder="z. B. Ketchup" /></Field>
@@ -67,12 +68,15 @@ function Wants() {
 }
 function GotForm({ w, onDone }: { w: With<Want>; onDone: () => void }) {
   const [v, setV] = useState(w.price ? (w.price / 100).toFixed(2).replace('.', ',') : ''), c = parseMoney(v)
+  const { model: m } = useKasse(), ing = m.ingredients.find(i => same(i.name, w.name)), [qty, setQty] = useState(''), n = amount(qty) ?? 0
   const done = (cost: number) => {
     patch('want', w.id, { done: Date.now(), ...(cost ? { price: cost } : {}) })
     const x = cost ? add('expense', { amount: cost, note: w.name, ts: Date.now() }) : ''
-    toast(`${w.name} abgehakt`, { undo: () => { patch('want', w.id, { done: undefined, price: w.price }); if (x) remove(x) } }); onDone()
+    const y = ing && n > 0 ? add('move', { itemId: ing.id, qty: n, ts: Date.now(), reason: 'buy' }) : ''
+    toast(`${w.name} abgehakt`, { undo: () => { patch('want', w.id, { done: undefined, price: w.price }); if (x) remove(x); if (y) remove(y) } }); onDone()
   }
   return <form onSubmit={e => { e.preventDefault(); if (c && c > 0) done(c) }}>
+    {ing && <Field label={`Wie viel hast du gekauft? (${ing.unit})`} hint="Zählt in der Statistik als nachgekauft."><input inputMode="decimal" value={qty} onChange={e => setQty(e.target.value.replace(/[^\d.,]/g, ''))} placeholder="5" /></Field>}
     <Field label="Was hat es gekostet?" hint="Kommt zu den Ausgaben, damit dein Plus stimmt."><input autoFocus inputMode="decimal" value={v} onChange={e => setV(e.target.value)} placeholder="0,00" /></Field>
     <div className="actions"><button type="button" className="btn" onClick={() => done(0)}>Ohne Betrag abhaken</button><button className="btn main" disabled={!c || c <= 0}>Als Ausgabe eintragen</button></div>
   </form>

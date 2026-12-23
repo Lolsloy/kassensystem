@@ -3,7 +3,7 @@ import { cleanCode, newCode } from './code'
 import { same } from './format'
 import { derive, type Model } from './model'
 import { cloud, explain, getSnapshot, setMeta } from './store'
-import type { Category, Item, Row } from './types'
+import { ZUTATEN, type Category, type Item, type Row } from './types'
 
 // Die Zentrale: ein Admin-Key, alle Stände. Sie liest nur mit und verwaltet die Stand-Codes.
 export interface Stall { id: string; code: string; name: string; model: Model }
@@ -98,7 +98,7 @@ export async function createStall(name: string, copyFrom: string, open: { from?:
     mk('settings', { currency: 'EUR', goal: 0, horizon: 3, limit: 1000, ...src?.settings, name, from: open.from, until: open.until }, id),
     ...(src ? src.categories.map(x => mk('category', strip<Category & { id: string }>(x), cats.get(x.id)))
       : [['Softdrinks', 'cup-with-straw', '#2f8fd8'], ['Essen', 'hamburger', '#e2572b'], ['Süßspeisen', 'waffle', '#d6478f']].map(([n, icon, color], sort) => mk('category', { name: n, icon, color, sort }))),
-    ...(src?.items.map(x => mk('item', { ...strip<Item & { id: string }>(x), categoryId: cats.get(x.categoryId) ?? '' })) ?? []),
+    ...([...src?.items ?? [], ...src?.ingredients ?? []].map(x => mk('item', { ...strip<Item & { id: string }>(x), categoryId: x.categoryId === ZUTATEN ? ZUTATEN : cats.get(x.categoryId) ?? '' }))),
   ]
   await call((async () => {
     await c.create(id, code)
@@ -110,22 +110,25 @@ export async function createStall(name: string, copyFrom: string, open: { from?:
 
 /** Fasst Stände zusammen. Artikel mit gleichem Namen gelten als derselbe Artikel. */
 export function align(stalls: Stall[]): Stall[] {
-  const known: { id: string; name: string }[] = []
+  // 2 kg Mehl und 3 Packungen Mehl sind nicht dasselbe, eine Zutat ist kein Artikel
+  const known: { id: string; name: string; kind: string }[] = [], kindOf = (i: Item) => (i.categoryId === ZUTATEN ? 'z:' + (i.unit ?? '') : '')
   return stalls.map(s => {
     const map = new Map<string, string>()
     s.model.itemById.forEach(i => {
-      let k = known.find(x => same(x.name, i.name))
-      if (!k) known.push(k = { id: i.id, name: i.name })
+      let k = known.find(x => x.kind === kindOf(i) && same(x.name, i.name))
+      if (!k) known.push(k = { id: i.id, name: i.name, kind: kindOf(i) })
       map.set(i.id, k.id)
     })
     const sales = s.model.sales.map(x => ({ ...x, lines: x.lines.map(l => ({ ...l, itemId: map.get(l.itemId) ?? '' })) }))
-    return { ...s, model: { ...s.model, sales, valid: sales.filter(x => !x.void), itemById: new Map([...s.model.itemById].map(([id, i]) => [map.get(id)!, i])) } }
+    const moves = s.model.moves.map(x => ({ ...x, itemId: map.get(x.itemId) ?? x.itemId })), own = <T extends { id: string }>(l: T[]) => l.map(i => ({ ...i, id: map.get(i.id)! })), stock = new Map<string, number>()
+    s.model.stock.forEach((q, i) => { const k = map.get(i) ?? i; stock.set(k, (stock.get(k) ?? 0) + q) })
+    return { ...s, model: { ...s.model, moves, stock, items: own(s.model.items), ingredients: own(s.model.ingredients), sales, valid: sales.filter(x => !x.void), itemById: new Map([...s.model.itemById].map(([id, i]) => [map.get(id)!, i])) } }
   })
 }
 export function merge(stalls: Stall[]): Model {
   const m = derive([])
   for (const { model } of stalls) {
-    m.sales.push(...model.sales); m.valid.push(...model.valid); m.expenses.push(...model.expenses); m.debts.push(...model.debts); m.people.push(...model.people)
+    m.sales.push(...model.sales); m.valid.push(...model.valid); m.expenses.push(...model.expenses); m.debts.push(...model.debts); m.people.push(...model.people); m.moves.push(...model.moves); m.items.push(...model.items); m.ingredients.push(...model.ingredients)
     model.itemById.forEach((i, id) => { if (!m.itemById.has(id)) m.itemById.set(id, i) })
     m.settings.goal += model.settings.goal
   }
