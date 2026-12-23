@@ -1,5 +1,7 @@
 # Kassensystem
 
+**Öffnen: https://lolsloy.github.io/kassensystem/**
+
 Kasse für einen Verkaufsstand: kassieren, Vorräte, Statistik und Schulden. Läuft auf Handy, Tablet und PC, auch ohne Internet.
 
 - **Kasse**: Artikel mit Bild antippen, Rückgeld wird berechnet, bar, Karte oder aufschreiben, Rückgängig
