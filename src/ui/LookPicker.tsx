@@ -1,6 +1,6 @@
 import { ImagePlus, WandSparkles, Search, Sparkles, Trash2, X } from 'lucide-react'
 import { useRef, useState } from 'react'
-import { matches } from '../lib/format'
+import { search } from '../lib/search'
 import icons from '../lib/icons.json'
 import { shrink, toJpeg } from '../lib/image'
 import { sticker, type Cut } from '../lib/sticker'
@@ -52,7 +52,7 @@ export function LookPicker({ value, onChange, name, color }: { value: Look; onCh
     } catch (e) { if (id === run.current) toast(navigator.onLine ? NO[(e as Error).message] ?? 'Das Zeichnen hat nicht geklappt. Versuch es noch mal.' : 'Zum Zeichnen brauchst du Internet', { bad: true }) } finally { setDrawing(false) }
   }
   const file = useRef<HTMLInputElement>(null)
-  const list = ALL.filter(([k, t]) => !hidden.includes(k) && matches(t + ' ' + k, q))
+  const list = search(ALL.filter(([k]) => !hidden.includes(k)), q, ([k, t]) => t + ' ' + k)
   const take = async (f?: File | null) => {
     if (!f) return
     setBusy(true)

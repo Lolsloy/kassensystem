@@ -1,7 +1,8 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { PackagePlus, Pencil, Plus, Search, Tags, Trash2, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
-import { centsToInput, matches, money, num, parseMoney, same } from '../lib/format'
+import { search } from '../lib/search'
+import { centsToInput, money, num, parseMoney, same } from '../lib/format'
 import { forecasts, type Forecast } from '../lib/stats'
 import { add, patch, remove, useKasse } from '../lib/store'
 import type { Category, Item, Look, With } from '../lib/types'
@@ -24,7 +25,7 @@ export function Artikel() {
     if (location.hash.includes('/')) history.replaceState(null, '', '#artikel')
   }, [])
   const fc = forecasts(m), byId = new Map(fc.map(f => [f.item.id, f]))
-  const list = m.items.filter(i => (q ? matches(i.name, q) : !cat || i.categoryId === cat))
+  const list = q ? search(m.items, q, i => i.name) : m.items.filter(i => !cat || i.categoryId === cat)
   return (
     <>
       <Awning categories={m.categories} value={q ? '#' : cat} onChange={c => { setCat(c); setQ('') }} onAdd={() => setCatEdit('new')} />

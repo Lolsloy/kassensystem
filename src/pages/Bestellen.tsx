@@ -1,8 +1,9 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { Check, ChefHat, Clock3, LogOut, Minus, Plus, RefreshCw, X } from 'lucide-react'
+import { Check, ChefHat, Clock3, LogOut, Minus, Plus, RefreshCw, Search, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import type { Me, MyOrder, Shop, ShopItem } from '../lib/cloud'
 import { money, setCurrency, time } from '../lib/format'
+import { search } from '../lib/search'
 import { cloud } from '../lib/store'
 import { Awning } from '../ui/Awning'
 import { Count, Empty, Field, Modal, Pic, Seg, toast } from '../ui/base'
@@ -79,12 +80,12 @@ function Door({ stand, shop, onIn }: { stand: string; shop: Shop; onIn: (id: str
 }
 
 function Menu({ stand, shop, me, who, off, onOut, reload }: { stand: string; shop: Shop; me: Me; who: string; off: boolean; onOut: () => void; reload: () => Promise<unknown> }) {
-  const [cart, setCart] = useState<Record<string, number>>({}), [cat, setCat] = useState(''), [sheet, setSheet] = useState(false), [note, setNote] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState('')
+  const [cart, setCart] = useState<Record<string, number>>({}), [cat, setCat] = useState(''), [q, setQ] = useState(''), [sheet, setSheet] = useState(false), [note, setNote] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState('')
   const oid = useRef('') // bleibt gleich, bis die Bestellung sicher angekommen ist: so wird nie doppelt bestellt
   const still = useReducedMotion()
   const lines = shop.items.filter(i => cart[i.id]).map(i => ({ i, n: cart[i.id] })), total = lines.reduce((a, l) => a + l.i.price * l.n, 0), pieces = lines.reduce((a, l) => a + l.n, 0)
-  const list = shop.items.filter(i => !cat || i.categoryId === cat), rank = (i: ShopItem) => { const n = shop.categories.findIndex(c => c.id === i.categoryId); return n < 0 ? 999 : n }
-  if (!cat) list.sort((a, b) => rank(a) - rank(b))
+  const find = q.trim(), list = find ? search(shop.items, find, i => i.name) : shop.items.filter(i => !cat || i.categoryId === cat), rank = (i: ShopItem) => { const n = shop.categories.findIndex(c => c.id === i.categoryId); return n < 0 ? 999 : n }
+  if (!cat && !find) list.sort((a, b) => rank(a) - rank(b))
   const why = (i: ShopItem) => (i.left !== null && (cart[i.id] ?? 0) >= i.left ? (i.left ? `Es sind nur noch ${i.left} da.` : 'Das ist gerade ausverkauft.') : (cart[i.id] ?? 0) >= 50 ? 'Mehr als 50 Stück gehen nicht auf einmal.' : '')
   const more = (i: ShopItem) => { const no = why(i); if (no) return toast(no, { bad: true }); oid.current = ''; setCart(c => ({ ...c, [i.id]: (c[i.id] ?? 0) + 1 })) }
   const less = (i: ShopItem) => { oid.current = ''; setCart(c => ({ ...c, [i.id]: Math.max(0, (c[i.id] ?? 0) - 1) })) }
@@ -99,13 +100,14 @@ function Menu({ stand, shop, me, who, off, onOut, reload }: { stand: string; sho
   const mine = me.orders
   return <div className="guest">
     <header className="hq-top"><b>{shop.name}</b><span className={'live' + (off ? ' off' : '')} role="status">{off ? 'Offline' : 'Live'}</span><button className="btn" onClick={onOut} aria-label={`${me.name} abmelden`}><LogOut size={18} /><span className="wide-only">Abmelden</span></button></header>
-    <Awning categories={shop.categories} value={cat} onChange={setCat} />
+    <Awning categories={shop.categories} value={find ? '#' : cat} onChange={c => { setCat(c); setQ('') }} />
     <div className="page">
       <h1>Hallo {me.name.split(' ')[0]}, was darf’s sein?</h1>
       <AnimatePresence initial={false}>{mine.filter(o => o.status !== 'done' && o.status !== 'cancel').map(o => <Mine key={o.id} o={o} onCancel={() => cloud!.shopCancel(stand, who, o.id).then(() => toast('Bestellung abgesagt'), e => toast(say(e), { bad: true })).then(reload)} />)}</AnimatePresence>
       {!shop.open && <p className="card closed" role="status">{says.shop_closed} Schau später noch mal vorbei.</p>}
+      <div className="search"><Search size={18} /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Was suchst du?" aria-label="Artikel suchen" />{q && <button aria-label="Suche löschen" onClick={() => setQ('')}><X size={18} /></button>}</div>
     </div>
-    {!list.length ? <Empty icon="fork-and-knife" title="Hier gibt es gerade nichts" /> : <div className="grid">{list.map(i => { const n = cart[i.id] ?? 0, gone = i.left === 0, c = shop.categories.find(x => x.id === i.categoryId)
+    {!list.length ? <Empty icon="fork-and-knife" title={find ? `Nichts zu „${find}“ gefunden` : 'Hier gibt es gerade nichts'} /> : <div className="grid">{list.map(i => { const n = cart[i.id] ?? 0, gone = i.left === 0, c = shop.categories.find(x => x.id === i.categoryId)
       return <motion.div key={i.id} className={'item' + (gone ? ' out' : '')} style={{ '--c': c?.color ?? 'var(--good)' } as React.CSSProperties} whileTap={{ scale: 0.97 }}>
         <button className="plain pickme" disabled={!shop.open || gone} onClick={() => more(i)} aria-label={`${i.name} dazu, ${money(i.price)}`}>
           <span className="item-pic"><Pic look={i} name={i.name} size={72} color={c?.color} />{i.offer && <span className="sale">{i.offer}</span>}</span><b>{i.name}</b>

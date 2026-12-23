@@ -1,5 +1,13 @@
 [
   {
+    "v": 6,
+    "date": "2026-12-23",
+    "items": [
+      { "icon": "label", "title": "Suche verzeiht Tippfehler", "text": "„Piza“ findet Pizza und „Lukaz“ findet Lukas. Das gilt überall, wo du suchst. Groß oder klein ist egal." },
+      { "icon": "shopping-bags", "title": "Bestellungen suchen", "text": "Unter „Bestellt“ findest du Bestellungen nach Name, Nummer oder Artikel. Kunden können jetzt auch nach Artikeln suchen." }
+    ]
+  },
+  {
     "v": 5,
     "date": "2026-12-23",
     "items": [

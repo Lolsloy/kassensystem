@@ -2,7 +2,8 @@ import { AnimatePresence, motion } from 'motion/react'
 import { Banknote, Check, CreditCard, Minus, NotebookPen, Percent, Plus, Search, Tag, Trash2, UserPlus, UserRound, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { addFree, change, setCart, useCart } from '../lib/cart'
-import { matches, money, num, parseMoney, same } from '../lib/format'
+import { search } from '../lib/search'
+import { money, num, parseMoney, same } from '../lib/format'
 import { heavy } from '../lib/model'
 import { lineSum, priceCart, priceNow, saleLine, when, type Bon } from '../lib/offers'
 import { addDays, dayStart, forecasts, totals } from '../lib/stats'
@@ -37,7 +38,7 @@ export function Kasse() {
   const level = new Map(forecasts(m).map(f => [f.item.id, f]))
   const known = new Set(m.categories.map(c => c.id))
   // Bei einer Suche alle Kategorien durchsuchen
-  const list = m.items.filter(i => (q ? matches(i.name, q) : !cat || i.categoryId === cat))
+  const list = q ? search(m.items, q, i => i.name) : m.items.filter(i => !cat || i.categoryId === cat)
   const order = (id: string) => m.categories.findIndex(c => c.id === id)
   if (!q && !cat) list.sort((a, b) => (known.has(a.categoryId) ? order(a.categoryId) : 999) - (known.has(b.categoryId) ? order(b.categoryId) : 999))
   const bill = priceCart(m, { lines: cart, cut }, now), { lines, total } = bill, pieces = lines.reduce((a, l) => a + l.qty, 0)
@@ -157,7 +158,7 @@ function Checkout({ bon, onDone }: { bon: Bon; onDone: () => void }) {
     </div>
   )
   const notes = [...new Set([500, 1000, 2000, 5000, 10000].flatMap(n => (n > total ? [n] : Math.ceil(total / n) * n > total ? [Math.ceil(total / n) * n] : [])))].sort((a, b) => a - b).slice(0, 5)
-  const people = m.people.filter(p => matches(p.name, q)), limit = m.settings.limit
+  const people = search(m.people, q, p => p.name), limit = m.settings.limit
   return (
     <div className="pay">
       <div className="pay-sum"><span>Zu zahlen{saved > 0 && <small>{money(saved)} gespart</small>}</span><strong>{money(total)}</strong></div>

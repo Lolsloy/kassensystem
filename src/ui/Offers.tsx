@@ -1,7 +1,8 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { Pause, Pencil, Play, Plus, Search, Trash2 } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
-import { centsToInput, date, matches, money, num, parseMoney, time } from '../lib/format'
+import { search } from '../lib/search'
+import { centsToInput, date, money, num, parseMoney, time } from '../lib/format'
 import type { Model } from '../lib/model'
 import { covers, offerPrice, when, type When } from '../lib/offers'
 import { dayKey, dayStart, keyDay } from '../lib/stats'
@@ -76,7 +77,7 @@ function OfferForm({ offer: o, onDone }: { offer: With<Offer> | null; onDone: ()
     <div className="field"><span>Was wird günstiger?</span><Seg label="Was" value={scope} onChange={s => { setScope(s); setIds([]) }} options={[['all', 'Alles'], ['cat', 'Kategorie'], ['item', 'Artikel']]} />
       {scope === 'cat' && (m.categories.length ? <div className="chips pickchips">{m.categories.map(c => <button type="button" key={c.id} aria-pressed={ids.includes(c.id)} onClick={() => toggle(c.id)}><Pic look={c} name={c.name} size={24} color={c.color} />{c.name}</button>)}</div> : <p className="muted">Du hast noch keine Kategorien.</p>)}
       {scope === 'item' && <>{m.items.length > 8 && <div className="search small"><Search size={18} /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Artikel suchen" aria-label="Artikel suchen" /></div>}
-        <div className="picklist checks">{m.items.filter(i => matches(i.name, q)).map(i => <label key={i.id}><input type="checkbox" checked={ids.includes(i.id)} onChange={() => toggle(i.id)} /><Pic look={i} name={i.name} size={34} /><b>{i.name}</b><small>{money(i.price)}</small></label>)}</div></>}
+        <div className="picklist checks">{search(m.items, q, i => i.name).map(i => <label key={i.id}><input type="checkbox" checked={ids.includes(i.id)} onChange={() => toggle(i.id)} /><Pic look={i} name={i.name} size={34} /><b>{i.name}</b><small>{money(i.price)}</small></label>)}</div></>}
       {tried && err.ids && <small className="err">{err.ids}</small>}</div>
     <div className="field"><span>Wie viel günstiger?</span><Seg label="Rabattart" value={kind} onChange={k => { setKind(k); setV('') }} options={[['percent', 'Prozent'], ['price', 'Neuer Preis']]} />
       <input inputMode="decimal" value={v} onChange={e => setV(e.target.value)} placeholder={kind === 'percent' ? '20' : '1,50'} aria-label={kind === 'percent' ? 'Rabatt in Prozent' : 'Neuer Preis pro Stück'} />

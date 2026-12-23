@@ -11,6 +11,7 @@ const { align, merge } = await import('../src/lib/hq')
 const { priceCart, saleLine, when } = await import('../src/lib/offers')
 const { sellerName } = await import('../src/lib/name')
 const { cleanCode } = await import('../src/lib/code')
+const { search } = await import('../src/lib/search')
 const { matches, parseMoney } = await import('../src/lib/format')
 
 const id = () => crypto.randomUUID()
@@ -139,6 +140,15 @@ describe('Berechnung', () => {
     const m = derive([item, sale(0, 1, { seller: 'Ahmed' }), sale(0, 2, { seller: 'ahmed ' }), sale(0, 3, { seller: 'Lukas' })])
     expect(sellers(m, 0, now + 1).map(x => [x.name.toLowerCase(), x.count, x.items])).toEqual(expect.arrayContaining([['ahmed', 2, [['Cola', 3]]], ['lukas', 1, [['Cola', 3]]]]))
     expect([sellerName(m, ' LUKAS '), sellerName(m, 'Lukas  K')]).toEqual(['Lukas', 'Lukas K'])
+  })
+  it('Suche findet trotz Tippfehlern das Richtige und nicht alles', () => {
+    const items = ['Döner', 'Pizza Margherita', 'Cola', 'Cola Zero', 'Eistee Pfirsich', 'Süße Waffel', 'Hamburger', 'Pommes', 'Wasser', 'Ayran', 'Kaffee', 'Tee']
+    const f = (q: string) => search(items, q, x => x)
+    for (const [q, want] of [['DÖNER', 'Döner'], ['doener', 'Döner'], ['dönner', 'Döner'], ['donr', 'Döner'], ['piza', 'Pizza Margherita'], ['pitza', 'Pizza Margherita'], ['magarita', 'Pizza Margherita'], ['kola', 'Cola'], ['cloa', 'Cola'], ['eis tee', 'Eistee Pfirsich'], ['pfirsch', 'Eistee Pfirsich'], ['wafel', 'Süße Waffel'], ['hambruger', 'Hamburger'], ['pomes', 'Pommes'], ['airan', 'Ayran'], ['kafe', 'Kaffee'], ['zero kola', 'Cola Zero']]) expect([q, f(q)[0]]).toEqual([q, want])
+    expect(f('cola')).toEqual(['Cola', 'Cola Zero']); expect(f('pomes')).toEqual(['Pommes']); expect(f('')).toEqual(items)
+    for (const q of ['xyz', 'schnitzel', 'q', '!!!']) expect([q, f(q)]).toEqual([q, []])
+    const people = ['Lukas Huber', 'Ahmed Yılmaz', 'Eva Klein', 'Mohammed Ali', 'Maria Schmidt'], p = (q: string) => search(people, q, x => x)
+    for (const [q, want] of [['LUKAS', 'Lukas Huber'], ['lucas', 'Lukas Huber'], ['lukaz hubr', 'Lukas Huber'], ['huber lukas', 'Lukas Huber'], ['achmed', 'Ahmed Yılmaz'], ['yilmaz', 'Ahmed Yılmaz'], ['muhamed', 'Mohammed Ali'], ['schmitt', 'Maria Schmidt'], ['klien', 'Eva Klein']]) expect([q, p(q)]).toEqual([q, [want]])
   })
   it('liest Geldbeträge und sucht tolerant', () => {
     expect(['2,50', '2.5', '1.234,5', '1.234', '7', 'x'].map(parseMoney)).toEqual([250, 250, 123450, 123400, 700, null])

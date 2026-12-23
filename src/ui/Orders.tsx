@@ -49,7 +49,7 @@ function pay(o: With<Order>) {
 const waited = (ms: number) => { const n = Math.max(0, Math.floor(ms / 60000)); return n < 1 ? 'gerade eben' : n < 60 ? `seit ${n} Min.` : `seit ${Math.floor(n / 60)} Std.` }
 export function OrderList({ orders, now, seller, m, where }: { orders: With<Order>[]; now: number; seller?: string; m?: Model; where?: (o: With<Order>) => string }) {
   return <ul className="orders"><AnimatePresence initial={false} mode="popLayout">{orders.map(o => { const min = (now - o.ts) / 60000, bal = m?.balance.get(m.people.find(p => p.id === o.personId || p.also?.includes(o.personId))?.id ?? o.personId) ?? 0
-    return <motion.li key={o.id} layout initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, x: 60 }} transition={{ type: 'spring', stiffness: 380, damping: 32 }} className={'card order ' + o.status}>
+    return <motion.li key={o.id} layout initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, x: 60, transition: { duration: 0.15 } }} transition={{ type: 'spring', stiffness: 380, damping: 32 }} className={'card order ' + o.status}>
       <div className="card-head"><div><h3>{o.name}</h3><small>Nr. {o.no}, {time(o.ts)}{where && `, ${where(o)}`}</small></div><div className="ostate"><span className={'badge ' + o.status}>{STATUS[o.status]}</span>{isOpen(o) && <small className={o.status !== 'ready' && min >= 10 ? 'late' : ''}>{waited(now - o.ts)}</small>}</div></div>
       <ul className="what">{o.lines.map((l, i) => <li key={i}><b>{l.qty}×</b> {l.name}</li>)}</ul>
       {o.note && <p className="onote">{o.note}</p>}

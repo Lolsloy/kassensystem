@@ -11,6 +11,7 @@ Kasse für einen Verkaufsstand: kassieren, Vorräte, Statistik und Schulden. Lä
 - **Statistik**: Plus, Umsatz, Renner, Verlauf, Ausgaben, Storno, Export für Excel
 - **Konten**: ein Konto pro Person, vorher eingezahlt ist Guthaben, unter null sind es Schulden, ab einem Betrag rot markiert
 - **Bestellungen**: Kunden bestellen über Link oder QR-Code (`#bestellen/<Stand>`) mit Vor- und Nachnamen. Der Betrag landet sofort auf dem Konto, Kasse und Zentrale sehen alles live
+- **Suche**: ohne Rücksicht auf Groß/klein, Umlaute und kleine Tippfehler (`src/lib/search.ts`)
 - **Einkaufsliste**: was fertig ist, was bald fertig ist und was sich bis zum letzten Tag noch lohnt
 - **Zentrale**: alle Stände mit Vergleich, Vorräten, Statistik und Codes, nur mit Admin-Key. Angelegt wird er im SQL-Editor: `select public.kasse_hq_create('15 eigene Zeichen')`
 - **Tour**: führt beim ersten Öffnen durch alle Bereiche, Texte in `src/ui/Tour.tsx`

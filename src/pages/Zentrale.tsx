@@ -3,7 +3,8 @@ import { ArrowLeft, Copy, Download, Eye, EyeOff, History, KeyRound, LogOut, Plus
 import { useEffect, useMemo, useState } from 'react'
 import { cleanCode } from '../lib/code'
 import { setCart } from '../lib/cart'
-import { matches, date, money, num, setCurrency, time } from '../lib/format'
+import { search } from '../lib/search'
+import { date, money, num, setCurrency, time } from '../lib/format'
 import type { Backup } from '../lib/cloud'
 import { addStall, align, backupNow, closeHq, createStall, deleteStall, listBackups, merge, openHq, refresh, removeStall, renewHqCode, renewStallCode, restoreBackup, setPerson, stallBackup, useHq, type Stall } from '../lib/hq'
 import { heavy } from '../lib/model'
@@ -132,7 +133,7 @@ function Matrix({ stalls, r }: { stalls: Stall[]; r: Range }) {
 function People({ stalls }: { stalls: Stall[] }) {
   const [q, setQ] = useState(''), [ask, setAsk] = useState(''), [busy, setBusy] = useState(false)
   const all = stalls.flatMap(s => s.model.people.map(p => ({ s, p, b: s.model.balance.get(p.id) ?? 0 })))
-  const list = all.filter(x => matches(x.p.name, q)).sort((a, b) => b.b - a.b)
+  const list = search(all, q, x => x.p.name).sort((a, b) => b.b - a.b)
   const text = (b: number, s: Stall) => { const v = (Math.abs(b) / 100).toFixed(2).replace('.', ',') + (s.model.settings.currency === 'EUR' ? ' €' : ' CHF'); return b > 0 ? `${v} Schulden` : b < 0 ? `${v} Guthaben` : 'ausgeglichen' }
   const del = (x: (typeof all)[number]) => { setBusy(true); setPerson(x.s, x.p.id, true).then(() => { setAsk(''); toast(`${x.p.name} gelöscht`, { undo: () => { setPerson(x.s, x.p.id, false).catch(bad) } }) }, bad).finally(() => setBusy(false)) }
   return <section className="card full"><div className="card-head"><h2>Personen</h2>{all.length > 5 && <input className="personq" value={q} onChange={e => setQ(e.target.value)} placeholder="Name suchen" aria-label="Person suchen" />}</div>

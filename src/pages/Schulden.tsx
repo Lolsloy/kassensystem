@@ -1,7 +1,8 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowDownLeft, ArrowUpRight, Pencil, Plus, Search, Trash2, UserPlus, X } from 'lucide-react'
 import { useState } from 'react'
-import { date, matches, money, parseMoney, same } from '../lib/format'
+import { search } from '../lib/search'
+import { date, money, parseMoney, same } from '../lib/format'
 import { heavy } from '../lib/model'
 import { add, patch, remove, useKasse } from '../lib/store'
 import { Count, Empty, Field, Modal, Pic, Seg, toast } from '../ui/base'
@@ -11,7 +12,7 @@ export function Schulden() {
   const [only, setOnly] = useState<'all' | 'owe' | 'credit'>('all')
   const [q, setQ] = useState(''), [open, setOpen] = useState<string | null>(null), [give, setGive] = useState(false)
   const bal = (id: string) => m.balance.get(id) ?? 0
-  const list = m.people.filter(p => matches(p.name + ' ' + (p.note ?? ''), q)).filter(p => only === 'all' || (only === 'owe' ? bal(p.id) > 0 : bal(p.id) < 0)).sort((a, b) => bal(b.id) - bal(a.id))
+  const list = search(m.people, q, p => p.name + ' ' + (p.note ?? '')).filter(p => only === 'all' || (only === 'owe' ? bal(p.id) > 0 : bal(p.id) < 0)).sort((a, b) => bal(b.id) - bal(a.id))
   const total = m.people.reduce((a, p) => a + Math.max(0, bal(p.id)), 0), credit = m.people.reduce((a, p) => a + Math.max(0, -bal(p.id)), 0)
   const owing = m.people.filter(p => bal(p.id) > 0).length, having = m.people.filter(p => bal(p.id) < 0).length
   const max = Math.max(1, ...m.people.map(p => Math.abs(bal(p.id))))
@@ -46,7 +47,7 @@ function GiveForm({ onDone }: { onDone: () => void }) {
   const { model: m } = useKasse()
   const [name, setName] = useState(''), [v, setV] = useState(''), [note, setNote] = useState('')
   const c = parseMoney(v), who = m.people.find(p => same(p.name, name)), bal = who ? m.balance.get(who.id) ?? 0 : 0
-  const hints = who ? [] : m.people.filter(p => matches(p.name, name)).slice(0, 6), ok = !!name.trim() && c !== null && c > 0
+  const hints = who ? [] : search(m.people, name, p => p.name).slice(0, 6), ok = !!name.trim() && c !== null && c > 0
   return <form onSubmit={e => {
     e.preventDefault(); if (!ok) return
     const personId = who?.id ?? add('person', { name: name.trim() })
