@@ -1,5 +1,13 @@
 [
   {
+    "v": 8,
+    "date": "2026-12-23",
+    "items": [
+      { "icon": "star", "title": "Code für Kunden", "text": "Kunden melden sich mit Vorname, Nachname und 4 Zahlen an. Den Code suchen sie sich beim ersten Mal selbst aus. So sieht niemand fremde Schulden." },
+      { "icon": "label", "title": "Code vergessen?", "text": "Tippe bei „Konten“ auf den Namen und dann auf „Bestell-Code zurücksetzen“. Der Admin kann das auch." }
+    ]
+  },
+  {
     "v": 7,
     "date": "2026-12-23",
     "items": [

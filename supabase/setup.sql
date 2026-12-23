@@ -285,14 +285,44 @@ language sql security definer stable set search_path = '' as $$
   where stand_id = p_stand and kind = 'person' and not deleted and public.kasse_fold(data->>'name') = public.kasse_fold(p_name)
 $$;
 
+-- 4-stelliger Code je Kunde. Liegt extra und nie in kasse_rows, damit ihn auch Verkäufer und Admin nicht sehen.
+-- token ist die Anmeldung am Handy des Kunden. Wird der Code zurückgesetzt, gilt sie nicht mehr.
+create table if not exists public.kasse_pins (
+  stand_id uuid not null references public.kasse_stands (id) on delete cascade,
+  person_id uuid not null,
+  hash text not null,
+  token uuid not null unique default gen_random_uuid(),
+  fails int not null default 0,
+  locked_until timestamptz,
+  primary key (stand_id, person_id)
+);
+alter table public.kasse_pins enable row level security;
+revoke all on public.kasse_pins from public, anon, authenticated;
+
+create or replace function public.kasse_pin_hash(p_person uuid, p_pin text) returns text
+language sql immutable set search_path = '' as $$ select encode(sha256(convert_to(p_person::text || ':' || p_pin, 'utf8')), 'hex') $$;
+
+-- p_person ist hier immer der token aus kasse_shop_login, nie die Nummer des Kontos.
 create or replace function public.kasse_shop_who(p_stand uuid, p_person uuid) returns jsonb
 language plpgsql security definer stable set search_path = '' as $$
-declare v_name text; v_ids text[];
+declare v_name text; v_id uuid;
 begin
-  select data->>'name' into v_name from public.kasse_rows where stand_id = p_stand and id = p_person and kind = 'person' and not deleted;
+  select r.data->>'name', r.id into v_name, v_id from public.kasse_pins k join public.kasse_rows r on r.stand_id = k.stand_id and r.id = k.person_id and r.kind = 'person' and not r.deleted
+    where k.stand_id = p_stand and k.token = p_person;
   if v_name is null then raise exception 'no_person'; end if;
-  v_ids := public.kasse_shop_ids(p_stand, v_name);
-  return jsonb_build_object('name', v_name, 'ids', to_jsonb(v_ids));
+  return jsonb_build_object('name', v_name, 'id', v_id, 'ids', to_jsonb(public.kasse_shop_ids(p_stand, v_name)));
+end $$;
+
+-- Verkäufer oder Admin löscht den Code eines Kunden, der ihn vergessen hat. Sagt, ob es einen gab.
+create or replace function public.kasse_pin_reset(p_code text, p_person uuid) returns boolean
+language plpgsql security definer set search_path = '' as $$
+declare v_stand uuid; v_name text;
+begin
+  select id into v_stand from public.kasse_stands where code_hash = public.kasse_hash(p_code);
+  if v_stand is null then raise exception 'bad_code'; end if;
+  select data->>'name' into v_name from public.kasse_rows where stand_id = v_stand and id = p_person and kind = 'person' and not deleted;
+  delete from public.kasse_pins where stand_id = v_stand and (person_id = p_person or person_id::text = any (public.kasse_shop_ids(v_stand, v_name)));
+  return found;
 end $$;
 
 -- Vorrat je Artikel. Nur für Artikel, bei denen je etwas eingetragen wurde.
@@ -340,26 +370,47 @@ begin
   return case when v_tag = p_tag then jsonb_build_object('tag', v_tag) else v || jsonb_build_object('tag', v_tag) end;
 end $$;
 
--- p_new: neues Konto anlegen, sonst nur anmelden. Groß/klein, Umlaute und Leerzeichen sind egal.
-create or replace function public.kasse_shop_login(p_stand uuid, p_first text, p_last text, p_new boolean) returns jsonb
+-- Ohne p_pin: sagt nur, wie es weitergeht (new = neuer Name, set = Konto ohne Code, pin = Code eingeben).
+-- Mit p_pin: anmelden, beim ersten Mal Code festlegen. Groß/klein, Umlaute und Leerzeichen im Namen sind egal.
+-- Falscher Code ist kein Fehler (raise), sonst würde der Zähler mit zurückgerollt.
+drop function if exists public.kasse_shop_login(uuid, text, text, boolean);
+create or replace function public.kasse_shop_login(p_stand uuid, p_first text, p_last text, p_pin text default null) returns jsonb
 language plpgsql security definer set search_path = '' as $$
-declare s jsonb := public.kasse_shop_settings(p_stand); v_name text; v_ids text[]; v_id uuid;
+declare s jsonb := public.kasse_shop_settings(p_stand); v_name text; v_ids text[]; v_id uuid; k public.kasse_pins; v_token uuid;
 begin
   p_first := btrim(regexp_replace(coalesce(p_first, ''), '\s+', ' ', 'g')); p_last := btrim(regexp_replace(coalesce(p_last, ''), '\s+', ' ', 'g'));
   if length(p_first) < 2 or length(p_last) < 2 or length(p_first) > 30 or length(p_last) > 30 or (p_first || p_last) ~ '[<>0-9]' then raise exception 'bad_name'; end if;
+  if p_pin is not null and p_pin !~ '^[0-9]{4}$' then raise exception 'bad_pin'; end if;
   v_name := p_first || ' ' || p_last;
   perform 1 from public.kasse_stands where id = p_stand for update;
   v_ids := public.kasse_shop_ids(p_stand, v_name);
-  if not p_new then
-    if cardinality(v_ids) = 0 then raise exception 'name_unknown'; end if;
-    return jsonb_build_object('id', v_ids[1]);
+  if cardinality(v_ids) = 0 then
+    if not coalesce((s->>'orders')::boolean, false) then raise exception 'shop_closed'; end if;
+    if p_pin is null then return jsonb_build_object('next', 'new'); end if;
+    if (select count(*) from public.kasse_rows where stand_id = p_stand and kind = 'person' and (data->>'web')::numeric > extract(epoch from now()) * 1000 - 86400000) >= 150 then raise exception 'too_busy'; end if;
+    v_id := gen_random_uuid();
+    perform public.kasse_put(p_stand, v_id, 'person', jsonb_build_object('name', v_name, 'web', floor(extract(epoch from now()) * 1000)));
+  else
+    select * into k from public.kasse_pins where stand_id = p_stand and person_id::text = any (v_ids) order by person_id limit 1;
+    if found then
+      if k.locked_until > now() then return jsonb_build_object('next', 'locked', 'minutes', ceil(extract(epoch from k.locked_until - now()) / 60)); end if;
+      if p_pin is null then return jsonb_build_object('next', 'pin'); end if;
+      if k.hash = public.kasse_pin_hash(k.person_id, p_pin) then
+        update public.kasse_pins set fails = 0, locked_until = null where stand_id = p_stand and person_id = k.person_id;
+        return jsonb_build_object('id', k.token);
+      end if;
+      -- nach je 5 falschen: 10 Minuten Pause, dann 20, 40 ... höchstens ein Tag
+      k.fails := k.fails + 1;
+      if k.fails % 5 = 0 then k.locked_until := now() + least(interval '1 day', interval '10 minutes' * power(2, least(k.fails / 5 - 1, 10))); end if;
+      update public.kasse_pins set fails = k.fails, locked_until = k.locked_until where stand_id = p_stand and person_id = k.person_id;
+      if k.fails % 5 = 0 then return jsonb_build_object('next', 'locked', 'minutes', ceil(extract(epoch from k.locked_until - now()) / 60)); end if;
+      return jsonb_build_object('next', 'wrong', 'left', 5 - k.fails % 5);
+    end if;
+    if p_pin is null then return jsonb_build_object('next', 'set'); end if;
+    v_id := v_ids[1];
   end if;
-  if cardinality(v_ids) > 0 then raise exception 'name_taken'; end if;
-  if not coalesce((s->>'orders')::boolean, false) then raise exception 'shop_closed'; end if;
-  if (select count(*) from public.kasse_rows where stand_id = p_stand and kind = 'person' and (data->>'web')::numeric > extract(epoch from now()) * 1000 - 86400000) >= 150 then raise exception 'too_busy'; end if;
-  v_id := gen_random_uuid();
-  perform public.kasse_put(p_stand, v_id, 'person', jsonb_build_object('name', v_name, 'web', floor(extract(epoch from now()) * 1000)));
-  return jsonb_build_object('id', v_id);
+  insert into public.kasse_pins (stand_id, person_id, hash) values (p_stand, v_id, public.kasse_pin_hash(v_id, p_pin)) returning token into v_token;
+  return jsonb_build_object('id', v_token);
 end $$;
 
 create or replace function public.kasse_shop_me(p_stand uuid, p_person uuid) returns jsonb
@@ -404,7 +455,7 @@ begin
   perform 1 from public.kasse_stands where id = p_stand for update;
   s := public.kasse_shop_settings(p_stand); w := public.kasse_shop_who(p_stand, p_person);
   if exists (select 1 from public.kasse_rows where stand_id = p_stand and id = p_id) then
-    if exists (select 1 from public.kasse_rows where stand_id = p_stand and id = p_id and kind = 'order' and data->>'personId' = p_person::text) then return; end if;
+    if exists (select 1 from public.kasse_rows where stand_id = p_stand and id = p_id and kind = 'order' and data->>'personId' = w->>'id') then return; end if;
     raise exception 'bad_order';
   end if;
   if not coalesce((s->>'orders')::boolean, false) then raise exception 'shop_closed'; end if;
@@ -424,8 +475,8 @@ begin
   end loop;
   if v_total <> p_total then raise exception 'price_changed'; end if;
   select count(*) + 1 into v_no from public.kasse_rows where stand_id = p_stand and kind = 'order' and (data->>'ts')::numeric >= v_day;
-  perform public.kasse_put(p_stand, v_sale, 'sale', jsonb_build_object('ts', v_now, 'lines', v_lines, 'total', v_total, 'pay', 'tab', 'personId', p_person));
-  perform public.kasse_put(p_stand, p_id, 'order', jsonb_strip_nulls(jsonb_build_object('ts', v_now, 'no', v_no, 'personId', p_person, 'name', w->'name', 'saleId', v_sale, 'lines', v_lines, 'total', v_total,
+  perform public.kasse_put(p_stand, v_sale, 'sale', jsonb_build_object('ts', v_now, 'lines', v_lines, 'total', v_total, 'pay', 'tab', 'personId', w->'id'));
+  perform public.kasse_put(p_stand, p_id, 'order', jsonb_strip_nulls(jsonb_build_object('ts', v_now, 'no', v_no, 'personId', w->'id', 'name', w->'name', 'saleId', v_sale, 'lines', v_lines, 'total', v_total,
     'note', nullif(left(btrim(coalesce(p_note, '')), 200), ''), 'status', 'new')));
 end $$;
 
@@ -445,10 +496,10 @@ begin
   perform public.kasse_put(p_stand, p_id, 'order', o || '{"status": "cancel"}');
 end $$;
 
-revoke execute on function public.kasse_fold(text), public.kasse_put(uuid, uuid, text, jsonb), public.kasse_shop_settings(uuid), public.kasse_shop_ids(uuid, text), public.kasse_shop_who(uuid, uuid),
-  public.kasse_shop_stock(uuid), public.kasse_shop_price(uuid, uuid, jsonb, timestamptz), public.kasse_shop(uuid, text), public.kasse_shop_login(uuid, text, text, boolean), public.kasse_shop_me(uuid, uuid), public.kasse_shop_history(uuid, uuid),
+revoke execute on function public.kasse_pin_hash(uuid, text), public.kasse_fold(text), public.kasse_put(uuid, uuid, text, jsonb), public.kasse_shop_settings(uuid), public.kasse_shop_ids(uuid, text), public.kasse_shop_who(uuid, uuid),
+  public.kasse_shop_stock(uuid), public.kasse_shop_price(uuid, uuid, jsonb, timestamptz), public.kasse_shop(uuid, text), public.kasse_shop_login(uuid, text, text, text), public.kasse_pin_reset(text, uuid), public.kasse_shop_me(uuid, uuid), public.kasse_shop_history(uuid, uuid),
   public.kasse_shop_order(uuid, uuid, uuid, jsonb, text, int), public.kasse_shop_cancel(uuid, uuid, uuid) from public, anon, authenticated;
-grant execute on function public.kasse_shop(uuid, text), public.kasse_shop_login(uuid, text, text, boolean), public.kasse_shop_me(uuid, uuid), public.kasse_shop_history(uuid, uuid),
+grant execute on function public.kasse_shop(uuid, text), public.kasse_shop_login(uuid, text, text, text), public.kasse_pin_reset(text, uuid), public.kasse_shop_me(uuid, uuid), public.kasse_shop_history(uuid, uuid),
   public.kasse_shop_order(uuid, uuid, uuid, jsonb, text, int), public.kasse_shop_cancel(uuid, uuid, uuid) to anon, authenticated;
 
 -- Sicherungen: zweimal am Tag jeder Stand, der sich geändert hat. Die letzten 10 je Stand bleiben.

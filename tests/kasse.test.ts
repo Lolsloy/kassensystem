@@ -200,18 +200,22 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     const day = dayKey(Date.now())
     await a.push(C, [mk('category', { name: 'Essen', color: '#e2572b', sort: 0 }, cat), mk('item', { name: 'Pizza', categoryId: cat, price: 300, cost: 110, track: true }, pizza), mk('item', { name: 'Wasser', categoryId: '', price: 100, cost: 20, track: false }, geheim), mk('move', { itemId: pizza, qty: 6, ts: 1, reason: 'buy' })])
     const model = async () => { const rows = new Map<string, Row>(); for (const r of (await a.pull(C, 0)).rows) rows.set(r.id, r); return derive(rows.values()) }
-    await expect(a.shopLogin(S, 'Max', 'Müller', true)).rejects.toThrow('shop_closed')
+    await expect(a.shopLogin(S, 'Max', 'Müller', '1234')).rejects.toThrow('shop_closed')
     await set({ orders: true })
     const shop = await a.shop(S, '') as any
     expect(shop).toMatchObject({ name: 'Baraka', open: true }); expect(shop.items[0]).toMatchObject({ name: 'Pizza', price: 300, full: 300, left: null })
     expect(JSON.stringify(shop)).not.toMatch(/cost|110/)
     expect(await a.shop(S, shop.tag)).toEqual({ tag: shop.tag })
     // Name: groß/klein und Umlaute egal, neu nur einmal
-    await expect(a.shopLogin(S, 'Max', 'Müller', false)).rejects.toThrow('name_unknown')
-    await expect(a.shopLogin(S, 'Max', '', true)).rejects.toThrow('bad_name')
-    const me = (await a.shopLogin(S, ' max ', 'Müller', true)).id
-    await expect(a.shopLogin(S, 'MAX', 'MÜLLER', true)).rejects.toThrow('name_taken')
-    expect((await a.shopLogin(S, 'MAX', 'MULLER', false)).id).toBe(me)
+    expect(await a.shopLogin(S, 'Max', 'Müller')).toEqual({ next: 'new' }); expect((await model()).people).toHaveLength(0)
+    await expect(a.shopLogin(S, 'Max', '', '1234')).rejects.toThrow('bad_name')
+    for (const bad of ['123', '12345', 'abcd', '12 4', '1234\n']) await expect(a.shopLogin(S, 'Max', 'Müller', bad)).rejects.toThrow('bad_pin')
+    const me = (await a.shopLogin(S, ' max ', 'Müller', '0427')).id!, pMe = (await model()).people[0].id
+    expect(await a.shopLogin(S, 'MAX', 'MÜLLER')).toEqual({ next: 'pin' })
+    expect((await a.shopLogin(S, 'MAX', 'MULLER', '0427')).id).toBe(me)
+    // Die Nummer des Kontos reicht nicht zum Anmelden, und der Code taucht beim Verkäufer nirgends auf
+    expect(me).not.toBe(pMe); await expect(a.shopMe(S, pMe)).rejects.toThrow('no_person')
+    const seen = JSON.stringify((await a.pull(C, 0)).rows); expect(seen).not.toContain('0427'); expect(seen).not.toContain(me)
     // Bestellen
     const o1 = id(), order = (oid: string, qty: number, total: number, note = '') => a.shopOrder(S, me, oid, [{ id: pizza, qty }], note, total)
     await expect(order(id(), 51, 15300)).rejects.toThrow('item_gone')
@@ -222,7 +226,7 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     await order(o1, 2, 600, ' ohne Käse '); await order(o1, 2, 600)
     let m = await model()
     expect(m.orders).toHaveLength(1); expect(m.orders[0]).toMatchObject({ no: 1, name: 'max Müller', note: 'ohne Käse', status: 'new', total: 600 })
-    expect(m.balance.get(me)).toBe(600); expect(m.stock.get(pizza)).toBe(4); expect(m.valid[0]).toMatchObject({ pay: 'tab', total: 600, id: m.orders[0].saleId })
+    expect(m.balance.get(pMe)).toBe(600); expect(m.stock.get(pizza)).toBe(4); expect(m.valid[0]).toMatchObject({ pay: 'tab', total: 600, id: m.orders[0].saleId })
     const mine = await a.shopMe(S, me)
     expect(mine.name).toBe('max Müller'); expect(mine.balance).toBe(600); expect(mine.orders[0]).toMatchObject({ status: 'new', lines: [{ name: 'Pizza', qty: 2 }] }); expect(JSON.stringify(mine)).not.toContain('cost')
     // Absagen storniert die Schulden, aber nur solange niemand angefangen hat
@@ -231,11 +235,11 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     expect((await a.shopMe(S, me)).orders[0].status).toBe('making')
     await expect(a.shopCancel(S, me, o1)).rejects.toThrow('too_late')
     await a.push(C, [mk('order', { ...data, status: 'new' }, o1)])
-    const eva = (await a.shopLogin(S, 'Eva', 'Klein', true)).id
+    const eva = (await a.shopLogin(S, 'Eva', 'Klein', '1111')).id!, pEva = (await model()).people.find(p => p.name === 'Eva Klein')!.id
     await expect(a.shopCancel(S, eva, o1)).rejects.toThrow('bad_order')
     expect((await a.shopMe(S, eva)).orders).toEqual([])
     await a.shopCancel(S, me, o1)
-    m = await model(); expect(m.balance.get(me) ?? 0).toBe(0); expect(m.stock.get(pizza)).toBe(6); expect(m.orders[0].status).toBe('cancel')
+    m = await model(); expect(m.balance.get(pMe) ?? 0).toBe(0); expect(m.stock.get(pizza)).toBe(6); expect(m.orders[0].status).toBe('cancel')
     // Überschreibt der Verkäufer die Absage gleichzeitig, bleibt sie abgesagt
     await a.push(C, [mk('order', { ...data, status: 'making' }, o1)])
     expect((await model()).orders[0].status).toBe('cancel'); expect((await a.shopMe(S, me)).orders[0].status).toBe('cancel')
@@ -243,7 +247,7 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     await order(id(), 3, 900)
     const both = await Promise.allSettled([order(id(), 2, 600), order(id(), 2, 600)])
     expect(both.filter(x => x.status === 'fulfilled')).toHaveLength(1)
-    m = await model(); expect(m.balance.get(me)).toBe(1500); expect(heavy(1500, m.settings.limit)).toBe(true); expect(heavy(900, 1000)).toBe(false)
+    m = await model(); expect(m.balance.get(pMe)).toBe(1500); expect(heavy(1500, m.settings.limit)).toBe(true); expect(heavy(900, 1000)).toBe(false)
     await a.push(C, [mk('move', { itemId: pizza, qty: 0, ts: 2, reason: 'count' })])
     expect(((await a.shop(S, '')) as any).items[0].left).toBe(1)
     await expect(a.shopOrder(S, eva, id(), [{ id: pizza, qty: 2 }], '', 600)).rejects.toThrow('sold_out')
@@ -254,13 +258,13 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     const bon = priceCart(m, { lines: [{ key: 'x', itemId: pizza, qty: 1 }], cut: null })
     expect(((await a.shop(S, '')) as any).items[0]).toMatchObject({ price: bon.total, full: 300, offer: 'Happy' })
     await a.shopOrder(S, eva, id(), [{ id: pizza, qty: 1 }, { id: geheim, qty: 2 }], '', bon.total + 200)
-    m = await model(); expect(m.valid.find(s => s.personId === eva)!.lines[0]).toMatchObject({ name: 'Pizza', price: 300, off: 45, offer: 'Happy', cost: 110 })
+    m = await model(); expect(m.valid.find(s => s.personId === pEva)!.lines[0]).toMatchObject({ name: 'Pizza', price: 300, off: 45, offer: 'Happy', cost: 110 })
     // Doppelte Konten zählen zusammen
     const twin = id(); await a.push(C, [mk('person', { name: 'EVA klein' }, twin), mk('debt', { personId: twin, amount: 500, ts: 1 })])
     expect((await model()).balance.get(m.people.find(p => p.name === 'Eva Klein')!.id) ?? (await model()).balance.get(twin)).toBe(bon.total + 700)
     // Verlauf: gleicher Inhalt wie in der Kasse, nur eigene Einträge, nichts Internes
     const at = { making: 5, ready: 6 }, evaOrder = (await model()).orders.find(o => o.name === 'Eva Klein')!, { id: _eo, ...ed } = evaOrder, eo = _eo as ReturnType<typeof id>
-    await a.push(C, [mk('order', { ...ed, status: 'ready', at, seller: 'Ahmed' }, eo), mk('debt', { personId: eva, amount: -200, ts: Date.now() + 5, note: 'geheime Notiz', seller: 'Ahmed' }), mk('sale', { ts: Date.now() + 9, lines: [{ itemId: geheim, name: 'Wasser', qty: 1, price: 100, cost: 20 }], total: 100, pay: 'tab', personId: twin, seller: 'Lukas' })])
+    await a.push(C, [mk('order', { ...ed, status: 'ready', at, seller: 'Ahmed' }, eo), mk('debt', { personId: pEva, amount: -200, ts: Date.now() + 5, note: 'geheime Notiz', seller: 'Ahmed' }), mk('sale', { ts: Date.now() + 9, lines: [{ itemId: geheim, name: 'Wasser', qty: 1, price: 100, cost: 20 }], total: 100, pay: 'tab', personId: twin, seller: 'Lukas' })])
     m = await model()
     const pid = m.people.find(x => x.name.toLowerCase() === 'eva klein')!.id, h = await a.shopHistory(S, eva), own1 = historyOf(m, pid), meNow = await a.shopMe(S, eva)
     expect(h.map(e => [e.id, e.type, e.amount, e.status])).toEqual(own1.map(e => [e.id, e.type, e.amount, e.status])); expect(h.map(e => e.type)).toEqual(['sale', 'debt', 'order', 'debt'])
@@ -275,8 +279,31 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     // Über 10 € auf einmal ist erlaubt
     await a.shopOrder(S, eva, id(), [{ id: geheim, qty: 25 }], '', 2500); expect((await a.shopMe(S, eva)).orders[0].total).toBe(2500)
     await set({ orders: false }); await expect(a.shopOrder(S, eva, id(), [{ id: geheim, qty: 1 }], '', 100)).rejects.toThrow('shop_closed')
-    for (const q of [`select public.kasse_put('${S}', '${id()}', 'debt', '{}')`, `select public.kasse_shop_who('${S}', '${me}')`, `select * from public.kasse_shop_stock('${S}')`, `select public.kasse_shop_ids('${S}', 'Eva Klein')`])
+    for (const q of [`select public.kasse_put('${S}', '${id()}', 'debt', '{}')`, `select public.kasse_shop_who('${S}', '${me}')`, `select * from public.kasse_shop_stock('${S}')`, `select public.kasse_shop_ids('${S}', 'Eva Klein')`, `select * from public.kasse_pins`, `delete from public.kasse_pins`, `select public.kasse_pin_hash('${me}', '1')`])
       await expect(c.db.query(q)).rejects.toThrow('permission denied')
+  })
+  it('Kunden-Code: Sperre, Zurücksetzen, Konten ohne Code', async () => {
+    const S = id(), C = 'PPPPP-PPPPP', old = id(); await a.create(S, C)
+    await a.push(C, [mk('settings', { name: 'X', currency: 'EUR', orders: true }, S), mk('person', { name: 'Ali Kaya' }, old), mk('debt', { personId: old, amount: 700, ts: 1 })])
+    const log = (pin?: string) => a.shopLogin(S, 'ali', 'KAYA', pin), wrong = async (n: number) => { let r; for (let i = 0; i < n; i++) r = await log('9999'); return r }
+    // Schon vom Verkäufer angelegt: Code festlegen, Schulden sind da
+    expect(await log()).toEqual({ next: 'set' }); const t = (await log('5555')).id!; expect((await a.shopMe(S, t)).balance).toBe(700)
+    expect(await log('9999')).toEqual({ next: 'wrong', left: 4 }); expect(await wrong(3)).toEqual({ next: 'wrong', left: 1 })
+    expect(await log('9999')).toEqual({ next: 'locked', minutes: 10 }); expect((await log('5555')).next).toBe('locked'); expect((await log()).next).toBe('locked')
+    expect((await a.shopMe(S, t)).name).toBe('Ali Kaya') // wer schon drin ist, bleibt drin
+    const db = async (q: string) => { await c.db.exec('reset role'); await c.db.query(q); await c.db.exec('set role anon') }, wait = () => db('update public.kasse_pins set locked_until = now()')
+    await wait(); expect(await wrong(5)).toEqual({ next: 'locked', minutes: 20 }) // jedes Mal länger
+    await wait(); expect((await log('5555')).id).toBe(t); expect(await log('9999')).toEqual({ next: 'wrong', left: 4 })
+    // gleichzeitig raten hilft nicht
+    const many = await Promise.all(Array.from({ length: 20 }, (_, i) => log(String(1000 + i)))); expect(many.filter(r => r.next === 'wrong')).toHaveLength(3)
+    // Zurücksetzen: nur mit dem richtigen Stand-Code, danach gilt die alte Anmeldung nicht mehr
+    await expect(a.pinReset('AAAAA-BBBBB', old)).rejects.toThrow('bad_code'); await a.create(id(), 'OOOOO-OOOOO'); expect(await a.pinReset('OOOOO-OOOOO', old)).toBe(false)
+    expect((await a.shopMe(S, t)).balance).toBe(700)
+    expect(await a.pinReset(C, old)).toBe(true); expect(await a.pinReset(C, old)).toBe(false)
+    await expect(a.shopMe(S, t)).rejects.toThrow('no_person'); expect(await log()).toEqual({ next: 'set' })
+    const t2 = (await log('0000')).id!; expect(t2).not.toBe(t)
+    await a.push(C, [mk('person', { name: 'Ali Demir' }, old)]); expect((await a.shopMe(S, t2)).name).toBe('Ali Demir') // Umbenennen behält den Code
+    await a.push(C, [{ ...mk('person', { name: 'Ali Demir' }, old), deleted: true }]); await expect(a.shopMe(S, t2)).rejects.toThrow('no_person')
   })
   it('Zeitfenster der Aktionen: Datenbank und Kasse rechnen gleich', async () => {
     const S = id(), it1 = id(), day = '2026-06-20', tz = process.env.TZ

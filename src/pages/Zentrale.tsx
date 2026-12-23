@@ -14,6 +14,7 @@ import { joinStand, useKasse } from '../lib/store'
 import { Empty, Field, Modal, Pic, Seg, toast } from '../ui/base'
 import { Bar, Heatmap, Hero, Hours, Paid, Sellers, TopList, useRange, Verlauf, Why, type Range } from '../ui/StatBlocks'
 import { useNow } from '../ui/Offers'
+import { PinReset } from '../ui/PinReset'
 import { Facts, History } from '../ui/History'
 import { isOpen, OrderList } from '../ui/Orders'
 import { OpenDays, type Open } from '../ui/OpenDays'
@@ -143,7 +144,7 @@ function People({ stalls }: { stalls: Stall[] }) {
     {!list.length ? <p className="muted">{all.length ? 'Niemand gefunden.' : 'Noch keine Konten.'}</p> : <ul className="rows tallrows">{list.map(x => <li key={x.p.id}><Pic name={x.p.name} size={38} /><div className="grow"><button className="plain namelink" onClick={() => setOpen(x.p.id)}><b>{x.p.name}</b></button><small>{x.s.name}, {heavy(x.b, x.s.model.settings.limit) ? <span className="mark">{text(x.b, x.s)}</span> : text(x.b, x.s)}</small>
       {ask === x.p.id && <div className="actions askdel"><small className="err">{x.b ? `Achtung, ${text(x.b, x.s)} gehen damit verloren.` : 'Wirklich löschen?'}</small><button className="btn" onClick={() => setAsk('')}>Abbrechen</button><button className="btn danger" disabled={busy} onClick={() => del(x)}>Löschen</button></div>}</div>
       {ask !== x.p.id && <button className="round" aria-label={`${x.p.name} löschen`} onClick={() => setAsk(x.p.id)}><Trash2 size={18} /></button>}</li>)}</ul>}
-    <Modal open={!!one} onClose={() => setOpen('')} title={one?.p.name ?? ''}>{one && <><div className={'balance' + (one.b > 0 ? ' owe' : one.b < 0 ? ' paid' : '')}><span>{one.s.name}: {one.b > 0 ? 'Schulden' : one.b < 0 ? 'Guthaben' : 'ausgeglichen'}</span><strong>{fmt(Math.abs(one.b))}</strong></div><Facts list={log} fmt={fmt} /><h3>Verlauf</h3><History list={log} balance={one.b} fmt={fmt} /></>}</Modal>
+    <Modal open={!!one} onClose={() => setOpen('')} title={one?.p.name ?? ''}>{one && <><div className={'balance' + (one.b > 0 ? ' owe' : one.b < 0 ? ' paid' : '')}><span>{one.s.name}: {one.b > 0 ? 'Schulden' : one.b < 0 ? 'Guthaben' : 'ausgeglichen'}</span><strong>{fmt(Math.abs(one.b))}</strong></div><Facts list={log} fmt={fmt} /><h3>Verlauf</h3><History list={log} balance={one.b} fmt={fmt} /><PinReset code={one.s.code} person={one.p.id} name={one.p.name} /></>}</Modal>
   </section>
 }
 

@@ -6,6 +6,7 @@ import { money, parseMoney, same } from '../lib/format'
 import { historyOf } from '../lib/history'
 import { heavy } from '../lib/model'
 import { add, patch, remove, useKasse } from '../lib/store'
+import { PinReset } from '../ui/PinReset'
 import { Facts, History } from '../ui/History'
 import { Count, Empty, Field, Modal, Pic, Seg, toast } from '../ui/base'
 
@@ -91,6 +92,7 @@ export function PersonView({ id, onDone }: { id: string; onDone: () => void }) {
     {log.length > 0 && <Facts list={log} />}
     <h3>Verlauf</h3>
     <History list={log} balance={bal} onDelete={x => { remove(x); toast('Eintrag gelöscht', { undo: () => patch('debt', x, {}) }) }} />
+    {meta && <PinReset code={meta.code} person={id} name={p.name} />}
     {edit ? <form className="inline" onSubmit={e => { e.preventDefault(); if (taken) toast(`„${name.trim()}“ gibt es schon`, { bad: true }); else if (name.trim()) { ids.forEach(i => patch('person', i, { name: name.trim() })); setEdit(false) } }}><input autoFocus value={name} onChange={e => setName(e.target.value)} maxLength={40} aria-label="Name" /><button className="btn main">Speichern</button></form>
       : <div className="actions"><button className="btn quiet" onClick={() => setEdit(true)}><Pencil size={16} />Umbenennen</button>
         <button className="btn danger" disabled={bal !== 0} title={bal ? 'Geht erst, wenn alles ausgeglichen ist' : ''} onClick={() => { remove(...ids); toast(`${p.name} gelöscht`, { undo: () => ids.forEach(i => patch('person', i, {})) }); onDone() }}><Trash2 size={16} />Löschen</button></div>}

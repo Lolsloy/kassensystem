@@ -35,7 +35,7 @@ Für ein anderes Projekt: [`supabase/setup.sql`](supabase/setup.sql) dort im SQL
 
 **Sicherheit:** Es gibt keine Konten. Wer den Stand-Code kennt, sieht und ändert alles, auch die Schulden. Unter „Stand“ lässt sich ein neuer Code machen, dann gilt der alte nicht mehr. Gehört der Stand zu einer Zentrale, geht das nur dort. Alle Stand-Codes liegen lesbar in der Datenbank (Ansicht `kasse_codes`), von außen ist sie gesperrt.
 
-Kunden bekommen nie den Stand-Code, sondern nur den Bestell-Link. Darüber sind Name, Preis und Bild der Artikel lesbar, dazu das eigene Konto mit Verlauf, keine Einkaufspreise und keine Notizen des Verkäufers. Es gibt dort kein Passwort: Wer Vor- und Nachnamen einer Person kennt, kann in ihrem Namen bestellen und ihren Kontostand und Verlauf sehen. Preise und Vorrat prüft die Datenbank (`kasse_shop_...`).
+Kunden bekommen nie den Stand-Code, sondern nur den Bestell-Link. Darüber sind Name, Preis und Bild der Artikel lesbar, dazu das eigene Konto mit Verlauf, keine Einkaufspreise und keine Notizen des Verkäufers. Kunden melden sich mit Vorname, Nachname und einem 4-stelligen Code an, den sie beim ersten Mal selbst wählen. Nach 5 falschen Versuchen ist Pause (10 Minuten, dann immer länger). Den Code sieht niemand, Verkäufer und Admin können ihn nur zurücksetzen. Konten ohne Code gehören dem, der sich zuerst mit dem Namen anmeldet. Preise und Vorrat prüft die Datenbank (`kasse_shop_...`).
 
 ## Sicherungen
 

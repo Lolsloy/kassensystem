@@ -480,3 +480,11 @@ textarea { font: inherit; color: inherit; width: 100%; min-width: 0; padding: 11
 .history { display: grid; gap: 14px; } .history h4 { margin: 0; font: 650 14px/1.2 var(--body); color: var(--ink2); } .history .seg button { flex: 1; }
 .namelink { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; font: inherit; color: inherit; } .namelink:hover { text-decoration-color: currentColor; }
 .seller { width: 100%; } .seller small { display: block; margin-top: 4px; } .sellerview { display: grid; gap: 20px; }
+
+/* Kunden-Code: vier Felder, dahinter ein normales Eingabefeld */
+.start-card form { display: grid; gap: 14px; }
+.pin { position: relative; display: block; } .pin input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 24px; cursor: pointer; }
+.pin-boxes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; pointer-events: none; }
+.pin-boxes i { height: 76px; display: grid; place-items: center; border: 2px solid var(--line); border-radius: 18px; background: var(--soft); font: 750 36px/1 var(--display); }
+.pin-boxes i.on { border-color: var(--good); } .pin input:focus + .pin-boxes i.now, .pin input:focus + .pin-boxes i.on:last-child { border-color: var(--good); box-shadow: 0 0 0 4px color-mix(in srgb, var(--good) 22%, transparent); }
+.askbox { display: grid; gap: 12px; padding: 16px; border-radius: 16px; background: var(--soft); }

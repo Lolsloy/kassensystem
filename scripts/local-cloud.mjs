@@ -9,7 +9,7 @@ const FN = { kasse_create: ['p_id', 'p_code'], kasse_pull: ['p_code', 'p_since']
   kasse_hq_list: ['p_code'], kasse_hq_add: ['p_code', 'p_stand_code'], kasse_hq_pull: ['p_code', 'p_stand', 'p_since'],
   kasse_hq_new_code: ['p_code', 'p_stand', 'p_new'], kasse_hq_remove: ['p_code', 'p_stand'], kasse_hq_delete_stand: ['p_code', 'p_stand'], kasse_hq_change_code: ['p_old', 'p_new'],
   kasse_hq_backups: ['p_code', 'p_stand'], kasse_hq_backup_now: ['p_code', 'p_stand'], kasse_hq_restore: ['p_code', 'p_stand', 'p_id'],
-  kasse_shop: ['p_stand', 'p_tag'], kasse_shop_login: ['p_stand', 'p_first', 'p_last', 'p_new'], kasse_shop_me: ['p_stand', 'p_person'], kasse_shop_history: ['p_stand', 'p_person'],
+  kasse_shop: ['p_stand', 'p_tag'], kasse_shop_login: ['p_stand', 'p_first', 'p_last', 'p_pin'], kasse_pin_reset: ['p_code', 'p_person'], kasse_shop_me: ['p_stand', 'p_person'], kasse_shop_history: ['p_stand', 'p_person'],
   kasse_shop_order: ['p_stand', 'p_person', 'p_id', 'p_items', 'p_note', 'p_total'], kasse_shop_cancel: ['p_stand', 'p_person', 'p_id'] }
 
 export async function startCloud(port = 0, admin = '') {

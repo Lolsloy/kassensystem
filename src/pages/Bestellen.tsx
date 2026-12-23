@@ -14,7 +14,7 @@ import { ding, STATUS } from '../ui/Orders'
 // Seite für Kunden. Sie kennt nur den Link des Standes, nie den Stand-Code. Geprüft und gerechnet wird in der Datenbank.
 const says: Record<string, string> = {
   no_shop: 'Diesen Stand gibt es nicht mehr. Frag am Stand nach dem neuen Link.', bad_name: 'Bitte gib deinen Vornamen und Nachnamen ein, ohne Zahlen.',
-  name_unknown: 'Diesen Namen kennen wir noch nicht. Bist du neu? Dann tippe oben auf „Ich bin neu“.', name_taken: 'Diesen Namen gibt es schon. Bist du das? Dann tippe oben auf „Anmelden“.',
+  bad_pin: 'Der Code hat genau 4 Zahlen.',
   shop_closed: 'Der Stand nimmt gerade keine Bestellungen an.', too_busy: 'Gerade melden sich sehr viele an. Sag am Stand Bescheid.', no_person: 'Bitte melde dich noch mal an.',
   too_many_open: 'Du hast schon 5 offene Bestellungen. Hol erst eine ab.', item_gone: 'Etwas davon gibt es nicht mehr. Schau noch mal nach.', sold_out: 'Davon ist nicht mehr genug da. Nimm etwas weniger.',
   price_changed: 'Ein Preis hat sich gerade geändert. Schau kurz drüber und bestelle noch mal.', too_late: 'Deine Bestellung ist schon in Arbeit. Sag am Stand Bescheid.', bad_order: 'Diese Bestellung gibt es nicht.',
@@ -60,23 +60,41 @@ export function Bestellen({ stand }: { stand: string }) {
   return <Menu {...{ stand, shop, me, who, off }} onOut={() => enter(null)} reload={() => Promise.all([loadShop(), loadMe()])} />
 }
 
+/** Erst der Name, dann der 4-stellige Code. Beim ersten Mal sucht man ihn sich aus. */
 function Door({ stand, shop, onIn }: { stand: string; shop: Shop; onIn: (id: string) => void }) {
-  const [mode, setMode] = useState<'new' | 'in'>('new'), [first, setFirst] = useState(''), [last, setLast] = useState(''), [cat, setCat] = useState('')
-  const [err, setErr] = useState(''), [busy, setBusy] = useState(false)
-  const go = (e: FormEvent) => { e.preventDefault(); setErr(''); setBusy(true); cloud!.shopLogin(stand, first, last, mode === 'new').then(r => onIn(r.id), x => { setErr(say(x)); setBusy(false) }) }
+  const [step, setStep] = useState<'name' | 'new' | 'set' | 'pin'>('name'), [first, setFirst] = useState(''), [last, setLast] = useState(''), [pin, setPin] = useState(''), [cat, setCat] = useState('')
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false), still = useReducedMotion()
+  const send = async (code?: string) => {
+    if (busy) return
+    setErr(''); setBusy(true)
+    try {
+      const r = await cloud!.shopLogin(stand, first, last, code)
+      if (r.id) return onIn(r.id)
+      setPin('')
+      if (r.next === 'wrong') { setStep('pin'); setErr(`Der Code stimmt nicht. Du hast noch ${r.left} ${r.left === 1 ? 'Versuch' : 'Versuche'}.`) }
+      else if (r.next === 'locked') setErr(`Zu oft falsch. Versuch es in ${r.minutes} Minuten noch mal oder frag am Stand nach einem neuen Code.`)
+      else setStep(r.next!)
+    } catch (x) { setErr(say(x)) }
+    setBusy(false)
+  }
+  const type = (v: string) => { const p = v.replace(/\D/g, '').slice(0, 4); setPin(p); setErr(''); if (p.length === 4 && step === 'pin') send(p) }
+  const go = (e: FormEvent) => { e.preventDefault(); if (step === 'name') send(); else if (pin.length === 4) send(pin); else setErr(says.bad_pin) }
   return <div className="start">
     <Awning categories={shop.categories} value={cat} onChange={setCat} />
     <motion.div className="start-card" initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 160, damping: 20 }}>
-      <h1>{shop.name}</h1>
-      <p>Bestell am Handy und hol es ab, sobald es fertig ist.</p>
-      <Seg label="Anmeldung" value={mode} onChange={m => { setMode(m); setErr('') }} options={[['new', 'Ich bin neu'], ['in', 'Anmelden']]} />
-      <form onSubmit={go}>
-        <Field label="Vorname"><input required minLength={2} maxLength={30} value={first} onChange={e => setFirst(e.target.value)} autoComplete="given-name" /></Field>
-        <Field label="Nachname" hint="Groß oder klein ist egal."><input required minLength={2} maxLength={30} value={last} onChange={e => setLast(e.target.value)} autoComplete="family-name" /></Field>
+      <h1>{step === 'name' ? shop.name : `Hallo ${first.trim()}`}</h1>
+      <p>{step === 'name' ? 'Bestell am Handy und hol es ab, sobald es fertig ist.' : step === 'pin' ? 'Gib deinen Code mit 4 Zahlen ein.' : step === 'new' ? 'Du bist neu hier. Such dir einen Code mit 4 Zahlen aus und merk ihn dir gut.' : 'Dein Konto hat noch keinen Code. Such dir 4 Zahlen aus und merk sie dir gut.'}</p>
+      <motion.form key={step === 'name' ? 'name' : 'pin'} onSubmit={go} initial={still ? false : { opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }}>
+        {step === 'name' ? <>
+          <Field label="Vorname"><input required minLength={2} maxLength={30} value={first} onChange={e => setFirst(e.target.value)} autoComplete="given-name" /></Field>
+          <Field label="Nachname" hint="Groß oder klein ist egal."><input required minLength={2} maxLength={30} value={last} onChange={e => setLast(e.target.value)} autoComplete="family-name" /></Field>
+        </> : <label className="pin"><input autoFocus aria-label={step === 'pin' ? 'Dein Code, 4 Zahlen' : 'Neuer Code, 4 Zahlen'} value={pin} onChange={e => type(e.target.value)} inputMode="numeric" autoComplete="off" />
+          <span className="pin-boxes" aria-hidden="true">{[0, 1, 2, 3].map(i => <motion.i key={i} className={(i === pin.length ? 'now' : '') + (pin[i] ? ' on' : '')} animate={{ scale: pin[i] && !still ? [1.15, 1] : 1 }}>{pin[i] ? (step === 'pin' ? '•' : pin[i]) : ''}</motion.i>)}</span></label>}
         {err && <p className="err" role="alert">{err}</p>}
-        <button className="btn main big" disabled={busy}>{busy ? 'Moment …' : mode === 'new' ? 'Los geht’s' : 'Anmelden'}</button>
-      </form>
-      <p className="muted small">Was du bestellst, wird auf deinen Namen aufgeschrieben. Bezahlt wird am Stand.</p>
+        <button className="btn main big" disabled={busy || (step !== 'name' && pin.length < 4)}>{busy ? 'Moment …' : step === 'name' ? 'Weiter' : step === 'pin' ? 'Anmelden' : 'Code speichern'}</button>
+        {step !== 'name' && <button type="button" className="btn quiet" disabled={busy} onClick={() => { setStep('name'); setPin(''); setErr('') }}>Anderer Name</button>}
+      </motion.form>
+      <p className="muted small">{step === 'pin' ? 'Code vergessen? Am Stand kann man ihn zurücksetzen.' : step === 'name' ? 'Was du bestellst, wird auf deinen Namen aufgeschrieben. Bezahlt wird am Stand.' : 'So kann niemand auf deinen Namen bestellen oder deine Schulden sehen.'}</p>
     </motion.div>
   </div>
 }
@@ -84,7 +102,7 @@ function Door({ stand, shop, onIn }: { stand: string; shop: Shop; onIn: (id: str
 function Menu({ stand, shop, me, who, off, onOut, reload }: { stand: string; shop: Shop; me: Me; who: string; off: boolean; onOut: () => void; reload: () => Promise<unknown> }) {
   const [cart, setCart] = useState<Record<string, number>>({}), [cat, setCat] = useState(''), [q, setQ] = useState(''), [sheet, setSheet] = useState(false), [note, setNote] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState('')
   const [tab, setTab] = useState<'shop' | 'me'>('shop'), [log, setLog] = useState<Entry[] | null>(null), [bell, setBell] = useState(false)
-  const SEEN = `bestellen-gesehen-${stand}-${who}`, [seen, setSeen] = useState(() => { const s = localStorage.getItem(SEEN); return s === null ? null : +s })
+  const SEEN = `bestellen-gesehen-${stand}-${me.name.toLowerCase()}`, [seen, setSeen] = useState(() => { const s = localStorage.getItem(SEEN); return s === null ? null : +s })
   const news = notices(log ?? [], money), fresh = seen === null ? 0 : news.filter(n => n.ts > seen).length
   const read = () => { const t = news[0]?.ts ?? 0; localStorage.setItem(SEEN, String(t)); setSeen(t) }
   useEffect(() => { let on = true; cloud!.shopHistory(stand, who).then(h => { if (on) setLog(h) }, () => {}); return () => { on = false } }, [stand, who, me.rev, off])

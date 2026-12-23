@@ -7,10 +7,14 @@ export interface ShopItem extends Look { id: string; name: string; categoryId: s
 export interface Shop { tag: string; name: string; currency: string; open: boolean; categories: With<Category>[]; items: ShopItem[] }
 export interface MyOrder { id: string; no: number; ts: number; total: number; note?: string; status: OrderStatus; lines: { name: string; qty: number }[] }
 export interface Me { name: string; open: boolean; balance: number /* plus sind Schulden */; rev: number; orders: MyOrder[] }
+export interface Login { id?: string; next?: 'new' | 'set' | 'pin' | 'wrong' | 'locked'; left?: number; minutes?: number }
 export interface Cloud {
   /** Ohne Stand-Code, für Kunden. Gibt nur { tag } zurück, wenn sich nichts geändert hat. */
   shop(stand: string, tag: string): Promise<Shop | { tag: string }>
-  shopLogin(stand: string, first: string, last: string, fresh: boolean): Promise<{ id: string }>
+  /** Ohne pin: wie es weitergeht. Mit pin: id ist die Anmeldung für alle anderen shop-Aufrufe. */
+  shopLogin(stand: string, first: string, last: string, pin?: string): Promise<Login>
+  /** Löscht den 4-stelligen Code eines Kunden. false: es gab keinen. */
+  pinReset(code: string, person: string): Promise<boolean>
   shopMe(stand: string, person: string): Promise<Me>
   shopHistory(stand: string, person: string): Promise<Entry[]>
   shopOrder(stand: string, person: string, id: string, items: { id: string; qty: number }[], note: string, total: number): Promise<void>
@@ -44,7 +48,8 @@ export function makeCloud(url: string, key: string): Cloud | null {
   }
   return {
     shop: (p_stand, p_tag) => rpc('kasse_shop', { p_stand, p_tag }),
-    shopLogin: (p_stand, p_first, p_last, p_new) => rpc('kasse_shop_login', { p_stand, p_first, p_last, p_new }),
+    shopLogin: (p_stand, p_first, p_last, p_pin) => rpc('kasse_shop_login', { p_stand, p_first, p_last, ...(p_pin ? { p_pin } : {}) }),
+    pinReset: async (p_code, p_person) => !!(await rpc('kasse_pin_reset', { p_code, p_person })),
     shopMe: (p_stand, p_person) => rpc('kasse_shop_me', { p_stand, p_person }),
     shopHistory: (p_stand, p_person) => rpc('kasse_shop_history', { p_stand, p_person }),
     shopOrder: (p_stand, p_person, p_id, p_items, p_note, p_total) => rpc('kasse_shop_order', { p_stand, p_person, p_id, p_items, p_note, p_total }),
