@@ -26,7 +26,7 @@ beforeAll(async () => {
 afterAll(async () => { vi.unstubAllGlobals(); await local.stop() })
 
 test('Icon zeichnen: nur mit Schlüssel, gültigem Code und unter dem Limit', async () => {
-  expect(await ask({ code: 'AAAAA-AAAAA', image: IMG })).toEqual([503, { error: 'not_set_up' }])
+  expect(await ask({ code: 'AAAAA-AAAAA', image: IMG })).toEqual([503, { error: 'not_set_up', missing: ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN'] }])
   env.CLOUDFLARE_ACCOUNT_ID = ' konto '; env.CLOUDFLARE_API_TOKEN = 'token'
   expect(await ask({ code: 'XXXXX-XXXXX', image: IMG })).toEqual([403, { error: 'bad_code' }])
   expect((await ask({ code: 'AAAAA-AAAAA', image: 'http://boese' }))[0]).toBe(400)
