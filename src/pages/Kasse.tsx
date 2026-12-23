@@ -108,6 +108,9 @@ export function Kasse() {
   )
 }
 
+const state = (b: number) => (b < 0 ? `${money(-b)} Guthaben` : b > 0 ? `${money(b)} Schulden` : money(0))
+const after = (b: number) => (b < 0 ? `Noch ${money(-b)} Guthaben` : b > 0 ? `Schuldet jetzt ${money(b)}` : 'Das Konto steht auf null')
+
 function Free({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState(''), [v, setV] = useState('')
   const c = parseMoney(v)
@@ -122,18 +125,18 @@ function Checkout({ lines: now, total: sum, onDone }: { lines: Line[]; total: nu
   const { model: m, meta } = useKasse()
   const [lines] = useState(now), [total] = useState(sum) // bleibt stehen, wenn der Bon geleert wird
   const [pay, setPay] = useState<Pay>('cash'), [given, setGiven] = useState(''), [q, setQ] = useState('')
-  const [done, setDone] = useState<{ id: string; back: number; who?: string } | null>(null)
+  const [done, setDone] = useState<{ id: string; back: number; who?: string; after?: number } | null>(null)
   const got = parseMoney(given)
   const finish = (kind: Pay, back = 0, person?: { id: string; name: string }) => {
     const id = add('sale', { ts: Date.now(), lines, total, pay: kind, ...(person ? { personId: person.id } : {}), ...(meta?.seller ? { seller: meta.seller } : {}) })
     setCart([])
-    setDone({ id, back, who: person?.name })
+    setDone({ id, back, who: person?.name, after: person && (m.balance.get(person.id) ?? 0) + total })
   }
   if (done) return (
     <div className="done">
       <motion.div className="tick" initial={{ scale: 0, rotate: -40 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 14 }}><Check size={54} strokeWidth={3} /></motion.div>
       {Array.from({ length: 14 }, (_, i) => <motion.i key={i} className="bit" initial={{ x: 0, y: 0, opacity: 1 }} animate={{ x: Math.cos(i * 0.449) * (90 + i % 3 * 35), y: Math.sin(i * 0.449) * (70 + i % 4 * 22), opacity: 0, rotate: i * 60 }} transition={{ duration: 0.9, ease: 'easeOut' }} style={{ background: ['var(--sun)', 'var(--good)', 'var(--berry)'][i % 3] }} />)}
-      {done.back > 0 ? <><p>Rückgeld</p><strong>{money(done.back)}</strong></> : <><p>{done.who ? `Aufgeschrieben bei ${done.who}` : 'Bezahlt'}</p><strong>{money(total)}</strong></>}
+      {done.back > 0 ? <><p>Rückgeld</p><strong>{money(done.back)}</strong></> : <><p>{done.who ? `Vom Konto von ${done.who}` : 'Bezahlt'}</p><strong>{money(total)}</strong>{done.after !== undefined && <p>{after(done.after)}</p>}</>}
       <button autoFocus className="btn main big" onClick={onDone}>Nächster Kunde</button>
       <button className="link" onClick={() => { patch('sale', done.id, { void: true }); setCart(lines.map(l => ({ key: l.itemId || crypto.randomUUID(), itemId: l.itemId, qty: l.qty, ...(l.itemId ? {} : { name: l.name, price: l.price }) }))); toast('Verkauf zurückgenommen, der Bon ist wieder da'); onDone() }}>Rückgängig machen</button>
     </div>
@@ -144,22 +147,22 @@ function Checkout({ lines: now, total: sum, onDone }: { lines: Line[]; total: nu
     <div className="pay">
       <div className="pay-sum"><span>Zu zahlen</span><strong>{money(total)}</strong></div>
       <div className="pay-kinds">
-        {([['cash', 'Bar', Banknote], ['card', 'Karte', CreditCard], ['tab', 'Aufschreiben', NotebookPen]] as const).map(([k, l, Icon]) => <button key={k} aria-pressed={pay === k} onClick={() => setPay(k)}><Icon size={24} />{l}</button>)}
+        {([['cash', 'Bar', Banknote], ['card', 'Karte', CreditCard], ['tab', 'Auf Konto', NotebookPen]] as const).map(([k, l, Icon]) => <button key={k} aria-pressed={pay === k} onClick={() => setPay(k)}><Icon size={24} />{l}</button>)}
       </div>
       {pay === 'cash' && <>
-        <button className="btn main big" onClick={() => finish('cash')}>Passend bezahlt</button>
-        <p className="or">oder gegeben</p>
+        <button className="btn main big" onClick={() => finish('cash')}>{m.settings.change === false ? 'Bar bezahlt' : 'Passend bezahlt'}</button>
+        {m.settings.change !== false && <><p className="or">oder gegeben</p>
         <div className="notes">{notes.map(n => <button key={n} className="note" onClick={() => finish('cash', n - total)}><b>{money(n, n % 100 === 0)}</b><small>zurück {money(n - total)}</small></button>)}</div>
         <form className="inline" onSubmit={e => { e.preventDefault(); if (got !== null && got >= total) finish('cash', got - total) }}>
           <input inputMode="decimal" value={given} onChange={e => setGiven(e.target.value)} placeholder="Anderer Betrag" aria-label="Gegebener Betrag" />
           <button className="btn" disabled={got === null || got < total}>{got !== null && got >= total ? `Zurück ${money(got - total)}` : got !== null ? `Es fehlen ${money(total - got)}` : 'Rückgeld'}</button>
-        </form>
+        </form></>}
       </>}
       {pay === 'card' && <><p className="muted">Kassiere {money(total)} am Kartengerät und bestätige dann hier.</p><button className="btn main big" onClick={() => finish('card')}>Karte hat geklappt</button></>}
       {pay === 'tab' && <>
-        <div className="search"><Search size={18} /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Wer schreibt an? Name suchen" aria-label="Person suchen" /></div>
+        <div className="search"><Search size={18} /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Wessen Konto? Name suchen" aria-label="Person suchen" /></div>
         <div className="picklist">
-          {people.map(p => <button key={p.id} onClick={() => finish('tab', 0, p)}><Pic name={p.name} size={38} color="var(--berry)" /><b>{p.name}</b><small>offen {money(m.balance.get(p.id) ?? 0)}</small></button>)}
+          {people.map(p => <button key={p.id} onClick={() => finish('tab', 0, p)}><Pic name={p.name} size={38} color="var(--berry)" /><b>{p.name}</b><small className="right">{state(m.balance.get(p.id) ?? 0)}<br />danach: {state((m.balance.get(p.id) ?? 0) + total)}</small></button>)}
           {q.trim() && !m.people.some(p => same(p.name, q)) && <button onClick={() => { const name = q.trim(); finish('tab', 0, { id: add('person', { name }), name }) }}><span className="pic word" style={{ '--s': '38px', '--c': 'var(--good)' } as React.CSSProperties}><UserPlus size={18} /></span><b>„{q.trim()}“ neu anlegen</b></button>}
           {!m.people.length && !q && <p className="muted">Tippe einen Namen ein, um die erste Person anzulegen.</p>}
         </div>

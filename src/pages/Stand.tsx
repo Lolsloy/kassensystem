@@ -1,4 +1,4 @@
-import { Copy, Download, Compass, KeyRound, LogOut } from 'lucide-react'
+import { Copy, Download, Building2, Compass, KeyRound, LogOut } from 'lucide-react'
 import { useState } from 'react'
 import { cleanCode } from '../lib/code'
 import { centsToInput, parseMoney } from '../lib/format'
@@ -28,22 +28,25 @@ export function Stand() {
           <Field label="Währung"><select value={s.currency} onChange={e => set({ currency: e.target.value as 'EUR' })}><option value="EUR">Euro</option><option value="CHF">Franken</option></select></Field>
         </div>
         <Field label="Einkauf planen für" hint="So viele Verkaufstage soll der Vorrat reichen."><select value={s.horizon} onChange={e => set({ horizon: +e.target.value })}>{[1, 2, 3, 5, 7, 14].map(n => <option key={n} value={n}>{n} {n === 1 ? 'Verkaufstag' : 'Verkaufstage'}</option>)}</select></Field>
+        <label className="check"><input type="checkbox" checked={s.change !== false} onChange={e => set({ change: e.target.checked })} /><span>Rückgeld beim Kassieren ausrechnen</span></label>
       </section>
-      {!meta!.demo && <section className="card"><h2>Zusammen verkaufen</h2>
+      {!meta!.demo && <section className="card"><h2>Stand-Code</h2>
         {cloud ? <>
-          <p>Wer diesen Code eingibt, sieht und ändert alles: Preise, Umsatz und Schulden. Gib ihn nur Leuten, denen du vertraust.</p>
+          <p>Der Code ist der Schlüssel zu diesem Stand. Damit kommst du auf jedem Gerät wieder hinein, und deine Helfer auch. Wer ihn hat, sieht und ändert alles, also gib ihn nur Leuten, denen du vertraust.</p>
           <div className="codebox"><strong>{meta!.code}</strong><button className="btn" onClick={() => navigator.clipboard.writeText(meta!.code).then(() => toast('Code kopiert'), () => toast('Kopieren ist gesperrt', { bad: true }))}><Copy size={18} />Kopieren</button></div>
-          {sync === 'locked' ? <form className="inline" onSubmit={e => { e.preventDefault(); enterNewCode(code).then(() => { setCode(''); toast('Wieder verbunden') }, x => toast(x.message, { bad: true })) }}><input className="code" value={code} onChange={e => setCode(cleanCode(e.target.value))} placeholder="Neuer Code" aria-label="Neuer Code" /><button className="btn main" disabled={code.length < 11}>Verbinden</button></form>
+          {sync === 'locked' ? <form className="inline" onSubmit={e => { e.preventDefault(); enterNewCode(code).then(() => { setCode(''); toast('Wieder verbunden') }, x => toast(x.message, { bad: true })) }}><input className="code" value={code} onChange={e => setCode(cleanCode(e.target.value))} placeholder="Neuer Code" aria-label="Neuer Code" /><button className="btn main" disabled={code.length !== 11}>Verbinden</button></form>
             : <button className="btn quiet" onClick={() => setAsk('code')}><KeyRound size={18} />Neuen Code machen</button>}
         </> : <p>Im Moment speichert die Kasse nur auf diesem Gerät. Sobald die Cloud eingerichtet ist, steht hier der Code für deine Helfer, und alles bisher Eingetragene wird hochgeladen.</p>}
       </section>}
+      {!meta!.demo && cloud && <section className="card"><h2>Mehrere Stände</h2><p>In der Zentrale siehst du alle deine Stände mit Umsatz, Vorräten und Codes auf einen Blick.</p><a className="btn main" href="#zentrale"><Building2 size={18} />Zentrale öffnen</a></section>}
       <section className="card"><h2>Dieses Gerät</h2>
-        <Field label="Dein Name" hint="Steht bei den Verkäufen dabei."><input value={seller} maxLength={30} onChange={e => setSeller(e.target.value)} onBlur={() => setMeta({ seller: seller.trim() })} /></Field>
+        <Field label="Dein Name" hint="Zeigt in der Statistik, wer was verkauft hat."><input value={seller} maxLength={30} onChange={e => setSeller(e.target.value)} onBlur={() => setMeta({ seller: seller.trim() })} /></Field>
         <div className="field"><span>Aussehen</span><Seg label="Aussehen" value={theme} onChange={t => { setTheme(t); applyTheme(t) }} options={[['auto', 'Wie das Gerät'], ['light', 'Hell'], ['dark', 'Dunkel']]} /></div>
         <div className="actions"><button className="btn" onClick={startTour}><Compass size={18} />Tour starten</button><button className="btn" onClick={save}><Download size={18} />Sicherung speichern</button><button className="btn danger" onClick={() => setAsk('leave')}><LogOut size={18} />{meta!.demo ? 'Beispiel beenden' : 'Stand verlassen'}</button></div>
       </section>
       <Modal open={ask === 'leave'} onClose={() => setAsk(null)} title={meta!.demo ? 'Beispiel beenden?' : 'Stand verlassen?'}>
         <p>{meta!.demo ? 'Die erfundenen Daten werden gelöscht. Danach kannst du deinen eigenen Stand eröffnen.' : only ? 'Auf diesem Gerät liegen Daten, die nirgendwo sonst gespeichert sind. Sie werden endgültig gelöscht. Speichere vorher eine Sicherung.' : 'Die Daten bleiben in der Cloud. Mit dem Stand-Code kommst du wieder hinein, also schreib ihn dir auf.'}</p>
+        {!meta!.demo && !only && <div className="codebox"><strong>{meta!.code}</strong></div>}
         <div className="actions">{only && <button className="btn main" onClick={save}><Download size={18} />Sicherung speichern</button>}<button className={'btn ' + (meta!.demo ? 'main' : 'danger')} onClick={() => { setCart([]); location.hash = ''; leave() }}>{meta!.demo ? 'Beispiel beenden' : only ? 'Löschen und verlassen' : 'Verlassen'}</button></div>
       </Modal>
       <Modal open={ask === 'code'} onClose={() => setAsk(null)} title="Neuen Code machen?">

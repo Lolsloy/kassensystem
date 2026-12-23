@@ -1,7 +1,10 @@
 import { getSnapshot } from './store'
+let override: string | null = null
+/** Die Zentrale zeigt Beträge in der Währung ihrer Stände. */
+export const setCurrency = (c: string | null) => { override = c }
 const cache = new Map<string, Intl.NumberFormat>()
 export function money(c: number, whole = false) {
-  const cur = getSnapshot().model.settings.currency
+  const cur = override ?? getSnapshot().model.settings.currency
   const k = cur + whole
   let f = cache.get(k)
   if (!f) cache.set(k, f = new Intl.NumberFormat('de-DE', { style: 'currency', currency: cur, maximumFractionDigits: whole ? 0 : 2, minimumFractionDigits: whole ? 0 : 2 }))

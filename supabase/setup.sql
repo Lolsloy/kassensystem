@@ -2,7 +2,7 @@
 --
 -- Zugang läuft nur über den Stand-Code. Die Tabellen selbst sind für alle gesperrt;
 -- lesen und schreiben geht ausschließlich über die Funktionen unten, die den Code prüfen.
--- Gespeichert wird nur der Hash des Codes.
+-- In kasse_stands steht nur der Hash des Codes.
 
 create table if not exists public.kasse_stands (
   id uuid primary key,
@@ -74,15 +74,114 @@ begin
   update public.kasse_stands set rev = v_rev + v_n where id = v_stand;
 end $$;
 
-create or replace function public.kasse_change_code(p_old text, p_new text) returns void
+-- Zentrale: ein Chef-Code für mehrere Stände.
+-- Ein Stand gehört zu höchstens einer Zentrale; dann kann nur sie seinen Code ändern.
+-- Der Stand-Code steht hier lesbar, damit der Chef ihn jederzeit nachschauen kann.
+create table if not exists public.kasse_hq (
+  id uuid primary key default gen_random_uuid(),
+  code_hash text not null unique,
+  created_at timestamptz not null default now()
+);
+create table if not exists public.kasse_hq_stands (
+  stand_id uuid primary key references public.kasse_stands(id) on delete cascade,
+  hq_id uuid not null references public.kasse_hq(id) on delete cascade,
+  code text not null,
+  added_at timestamptz not null default now()
+);
+create index if not exists kasse_hq_stands_hq on public.kasse_hq_stands (hq_id);
+alter table public.kasse_hq enable row level security;
+alter table public.kasse_hq_stands enable row level security;
+revoke all on public.kasse_hq, public.kasse_hq_stands from anon, authenticated;
+
+create or replace function public.kasse_hq_id(p_code text) returns uuid
+language plpgsql security definer stable set search_path = '' as $$
+declare v uuid;
+begin
+  select id into v from public.kasse_hq where code_hash = public.kasse_hash(p_code);
+  if v is null then raise exception 'bad_hq'; end if;
+  return v;
+end $$;
+
+create or replace function public.kasse_hq_create(p_code text) returns void
 language plpgsql security definer set search_path = '' as $$
 begin
-  if length(regexp_replace(coalesce(p_new, ''), '[^A-Za-z0-9]', '', 'g')) < 10 then
-    raise exception 'code_too_short';
-  end if;
-  update public.kasse_stands set code_hash = public.kasse_hash(p_new) where code_hash = public.kasse_hash(p_old);
-  if not found then raise exception 'bad_code'; end if;
+  if length(regexp_replace(coalesce(p_code, ''), '[^A-Za-z0-9]', '', 'g')) < 15 then raise exception 'code_too_short'; end if;
+  insert into public.kasse_hq (code_hash) values (public.kasse_hash(p_code));
 end $$;
+
+create or replace function public.kasse_hq_list(p_code text) returns jsonb
+language plpgsql security definer stable set search_path = '' as $$
+declare v uuid := public.kasse_hq_id(p_code);
+begin
+  return (select coalesce(jsonb_agg(jsonb_build_object('stand', stand_id, 'code', code) order by added_at), '[]')
+    from public.kasse_hq_stands where hq_id = v);
+end $$;
+
+create or replace function public.kasse_hq_add(p_code text, p_stand_code text) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare v uuid := public.kasse_hq_id(p_code); v_stand uuid;
+begin
+  select id into v_stand from public.kasse_stands where code_hash = public.kasse_hash(p_stand_code) for update;
+  if v_stand is null then raise exception 'bad_code'; end if;
+  insert into public.kasse_hq_stands (stand_id, hq_id, code) values (v_stand, v, p_stand_code) on conflict (stand_id) do nothing;
+  if not exists (select 1 from public.kasse_hq_stands where stand_id = v_stand and hq_id = v) then raise exception 'has_hq'; end if;
+  return v_stand;
+end $$;
+
+create or replace function public.kasse_hq_pull(p_code text, p_stand uuid, p_since bigint default 0) returns jsonb
+language plpgsql security definer stable set search_path = '' as $$
+declare v uuid := public.kasse_hq_id(p_code); v_rows jsonb; v_n int;
+begin
+  if not exists (select 1 from public.kasse_hq_stands where hq_id = v and stand_id = p_stand) then raise exception 'not_yours'; end if;
+  select coalesce(jsonb_agg(to_jsonb(r) order by r.rev), '[]'), count(*) into v_rows, v_n from (
+    select id, kind, data, deleted, rev from public.kasse_rows
+    where stand_id = p_stand and rev > p_since order by rev limit 400
+  ) r;
+  return jsonb_build_object('stand', p_stand, 'rows', v_rows, 'more', v_n = 400);
+end $$;
+
+create or replace function public.kasse_hq_new_code(p_code text, p_stand uuid, p_new text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v uuid := public.kasse_hq_id(p_code);
+begin
+  if length(regexp_replace(coalesce(p_new, ''), '[^A-Za-z0-9]', '', 'g')) < 10 then raise exception 'code_too_short'; end if;
+  update public.kasse_hq_stands set code = p_new where hq_id = v and stand_id = p_stand;
+  if not found then raise exception 'not_yours'; end if;
+  update public.kasse_stands set code_hash = public.kasse_hash(p_new) where id = p_stand;
+end $$;
+
+create or replace function public.kasse_hq_remove(p_code text, p_stand uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v uuid := public.kasse_hq_id(p_code);
+begin
+  delete from public.kasse_hq_stands where hq_id = v and stand_id = p_stand;
+end $$;
+
+create or replace function public.kasse_hq_change_code(p_old text, p_new text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v uuid := public.kasse_hq_id(p_old);
+begin
+  if length(regexp_replace(coalesce(p_new, ''), '[^A-Za-z0-9]', '', 'g')) < 15 then raise exception 'code_too_short'; end if;
+  update public.kasse_hq set code_hash = public.kasse_hash(p_new) where id = v;
+end $$;
+
+create or replace function public.kasse_change_code(p_old text, p_new text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v_stand uuid;
+begin
+  if length(regexp_replace(coalesce(p_new, ''), '[^A-Za-z0-9]', '', 'g')) < 10 then raise exception 'code_too_short'; end if;
+  select id into v_stand from public.kasse_stands where code_hash = public.kasse_hash(p_old) for update;
+  if v_stand is null then raise exception 'bad_code'; end if;
+  if exists (select 1 from public.kasse_hq_stands where stand_id = v_stand) then raise exception 'has_hq'; end if;
+  update public.kasse_stands set code_hash = public.kasse_hash(p_new) where id = v_stand;
+end $$;
+
+revoke execute on function public.kasse_hq_id(text), public.kasse_hq_create(text), public.kasse_hq_list(text), public.kasse_hq_add(text, text),
+  public.kasse_hq_pull(text, uuid, bigint), public.kasse_hq_new_code(text, uuid, text), public.kasse_hq_remove(text, uuid),
+  public.kasse_hq_change_code(text, text) from public, anon, authenticated;
+grant execute on function public.kasse_hq_create(text), public.kasse_hq_list(text), public.kasse_hq_add(text, text),
+  public.kasse_hq_pull(text, uuid, bigint), public.kasse_hq_new_code(text, uuid, text), public.kasse_hq_remove(text, uuid),
+  public.kasse_hq_change_code(text, text) to anon, authenticated;
 
 revoke execute on function public.kasse_hash(text), public.kasse_create(uuid, text), public.kasse_pull(text, bigint),
   public.kasse_push(text, jsonb), public.kasse_change_code(text, text) from public, anon, authenticated;

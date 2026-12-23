@@ -1,11 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { makeCloud, type Cloud } from '../src/lib/cloud'
 import { derive } from '../src/lib/model'
-import { addDays, dayStart, forecasts, totals } from '../src/lib/stats'
+import { addDays, dayStart, forecasts, paidIn, topItems, totals } from '../src/lib/stats'
 import type { Row } from '../src/lib/types'
 // @ts-ignore reines JS-Skript
 import { startCloud } from '../scripts/local-cloud.mjs'
 vi.stubGlobal('BroadcastChannel', class { postMessage() {} })
+vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} })
+const { align, merge } = await import('../src/lib/hq')
+const { cleanCode } = await import('../src/lib/code')
 const { matches, parseMoney } = await import('../src/lib/format')
 
 const id = () => crypto.randomUUID()
@@ -39,6 +42,24 @@ describe('Berechnung', () => {
   it('leer und ohne Erfahrung', () => {
     expect(forecasts(derive([item]), now)[0]).toMatchObject({ level: 'leer', buy: 0 })
     expect(forecasts(derive([item, stock(5)]), now)[0]).toMatchObject({ level: 'neu', buy: 0 })
+  })
+  it('Konto: Guthaben wird aufgebraucht und rutscht dann in Schulden', () => {
+    const pay = mk('debt', { personId: max, amount: -1000, ts: now }), buy = (q: number) => sale(0, q, { pay: 'tab', personId: max })
+    expect(derive([pay, buy(2)]).balance.get(max)).toBe(-500)
+    expect(derive([pay, buy(4)]).balance.get(max)).toBe(0)
+    const m = derive([pay, buy(6)])
+    expect(m.balance.get(max)).toBe(500)
+    expect(totals(m, dayStart(now), addDays(dayStart(now), 1)).revenue).toBe(1500) // Einzahlung ist kein Umsatz
+    expect(paidIn(m, dayStart(now), addDays(dayStart(now), 1))).toBe(1000)
+  })
+  it('Zentrale zählt gleichnamige Artikel verschiedener Stände zusammen', () => {
+    const other = id()
+    const B = [mk('item', { ...item.data, name: 'cola ' }, other), mk('sale', { ts: now, lines: [{ itemId: other, name: 'cola', qty: 4, price: 300, cost: 80 }], total: 1200, pay: 'card' })]
+    const stalls = align([{ id: 'a', code: '', name: 'A', model: derive([item, sale(0, 2)]) }, { id: 'b', code: '', name: 'B', model: derive(B) }])
+    const top = topItems(merge(stalls), dayStart(now), addDays(dayStart(now), 1))
+    expect(top).toHaveLength(1)
+    expect(top[0]).toMatchObject({ qty: 6, revenue: 1700 })
+    expect(cleanCode('abcde fghjk-lmnpq99')).toBe('ABCDE-FGHJK-LMNPQ')
   })
   it('liest Geldbeträge und sucht tolerant', () => {
     expect(['2,50', '2.5', '1.234,5', '1.234', '7', 'x'].map(parseMoney)).toEqual([250, 250, 123450, 123400, 700, null])
@@ -83,5 +104,34 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     await a.changeCode('AAAAA-AAAAA', 'DDDDD-DDDDD')
     await expect(a.pull('AAAAA-AAAAA', 0)).rejects.toThrow('bad_code')
     expect((await a.pull('DDDDD-DDDDD', 0)).stand).toBe(s1)
+  })
+  it('Zentrale sieht nur ihre Stände und verwaltet die Codes', async () => {
+    const H = 'HHHHH-HHHHH-HHHHH', X = 'XXXXX-XXXXX-XXXXX'
+    await a.hqCreate(H); await a.hqCreate(X)
+    expect(await a.hqList(H)).toEqual([])
+    expect(await a.hqAdd(H, 'DDDDD-DDDDD')).toBe(s1)
+    await a.hqAdd(H, 'BBBBB-BBBBB'); await a.hqAdd(H, 'BBBBB-BBBBB')
+    expect((await a.hqList(H)).map(s => s.stand)).toEqual([s1, s2])
+    expect((await a.hqPull(H, s1, 0)).rows.length).toBe(2)
+    // fremde Zentrale kommt an nichts
+    await expect(a.hqAdd(X, 'DDDDD-DDDDD')).rejects.toThrow('has_hq')
+    await expect(a.hqPull(X, s1, 0)).rejects.toThrow('not_yours')
+    await expect(a.hqNewCode(X, s1, 'FFFFF-FFFFF')).rejects.toThrow('not_yours')
+    await expect(a.hqList('DDDDD-DDDDD')).rejects.toThrow('bad_hq')
+    await expect(a.hqCreate('DDDDD-DDDDD')).rejects.toThrow('code_too_short')
+    // Helfer können den Code nicht mehr ändern, die Zentrale schon
+    await expect(a.changeCode('DDDDD-DDDDD', 'FFFFF-FFFFF')).rejects.toThrow('has_hq')
+    await a.hqNewCode(H, s1, 'FFFFF-FFFFF')
+    await expect(a.pull('DDDDD-DDDDD', 0)).rejects.toThrow('bad_code')
+    expect((await a.pull('FFFFF-FFFFF', 0)).stand).toBe(s1)
+    expect((await a.hqList(H))[0].code).toBe('FFFFF-FFFFF')
+    await a.hqRemove(X, s1)
+    expect(await a.hqList(H)).toHaveLength(2)
+    await a.hqRemove(H, s2)
+    expect(await a.hqList(H)).toHaveLength(1)
+    await a.hqChangeCode(H, 'JJJJJ-JJJJJ-JJJJJ')
+    await expect(a.hqList(H)).rejects.toThrow('bad_hq')
+    await expect(c.db.query('select * from public.kasse_hq_stands')).rejects.toThrow('permission denied')
+    await expect(c.db.query("select public.kasse_hq_id('x')")).rejects.toThrow('permission denied')
   })
 })

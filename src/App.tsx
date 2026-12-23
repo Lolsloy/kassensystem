@@ -9,12 +9,13 @@ import { Schulden } from './pages/Schulden'
 import { Stand } from './pages/Stand'
 import { Start } from './pages/Start'
 import { Statistik } from './pages/Statistik'
+import { Zentrale } from './pages/Zentrale'
 import { toast, Toasts } from './ui/base'
 import { Tour } from './ui/Tour'
 
 const PAGES = [
   ['kasse', 'Kasse', ShoppingBasket, Kasse], ['artikel', 'Artikel', Package, Artikel], ['statistik', 'Statistik', BarChart3, Statistik],
-  ['schulden', 'Schulden', Users, Schulden], ['stand', 'Stand', Store, Stand],
+  ['schulden', 'Konten', Users, Schulden], ['stand', 'Stand', Store, Stand],
 ] as const
 setErrorHandler(m => toast(m, { bad: true }))
 
@@ -28,7 +29,7 @@ export function App() {
   const low = meta ? forecasts(model).filter(f => f.level === 'leer' || f.level === 'knapp').length : 0
   return (
     <MotionConfig reducedMotion="user">
-      {!meta ? <Start /> : <div className="app">
+      {page === 'zentrale' ? <Zentrale /> : !meta ? <Start /> : <div className="app">
         <nav aria-label="Bereiche">
           <div className="brand"><img src="icon.svg" alt="" /><b>{model.settings.name}</b></div>
           {PAGES.map(([p, label, Icon]) => (
@@ -50,7 +51,7 @@ export function App() {
           </motion.main>
         </AnimatePresence>
       </div>}
-      {meta && <Tour key={meta.standId} />}
+      {meta && page !== 'zentrale' && <Tour key={meta.standId} />}
       <Toasts />
     </MotionConfig>
   )

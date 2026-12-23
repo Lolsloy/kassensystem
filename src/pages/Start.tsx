@@ -28,13 +28,14 @@ export function Start() {
         <Seg label="Start" value={mode} onChange={m => { setMode(m); setErr('') }} options={[['new', 'Neuer Stand'], ['join', 'Mit Code beitreten']]} />
         <form onSubmit={go}>
           {mode === 'new' ? <Field label="Name des Standes"><input value={name} onChange={e => setName(e.target.value)} placeholder="Mein Stand" maxLength={40} /></Field>
-            : <Field label="Stand-Code" hint={cloud ? 'Steht auf dem ersten Gerät unter „Stand“.' : 'Geht, sobald die Cloud eingerichtet ist.'}><input className="code" value={code} onChange={e => setCode(cleanCode(e.target.value))} placeholder="XXXXX-XXXXX" autoCapitalize="characters" autoComplete="off" /></Field>}
-          <Field label="Dein Name" hint="Steht bei den Verkäufen dabei. Kann leer bleiben."><input value={seller} onChange={e => setSeller(e.target.value)} maxLength={30} autoComplete="given-name" /></Field>
+            : <Field label="Stand-Code" hint={cloud ? 'Der Schlüssel zum Stand. Er steht auf jedem Gerät des Standes unter „Stand“.' : 'Geht, sobald die Cloud eingerichtet ist.'}><input className="code" value={code} onChange={e => setCode(cleanCode(e.target.value))} placeholder="XXXXX-XXXXX" autoCapitalize="characters" autoComplete="off" /></Field>}
+          <Field label="Dein Name" hint="Nur zur Info, wer verkauft hat. Kann leer bleiben."><input value={seller} onChange={e => setSeller(e.target.value)} maxLength={30} autoComplete="given-name" /></Field>
           {err && <p className="err" role="alert">{err}</p>}
-          <button className="btn main" disabled={busy || (mode === 'join' && code.length < 11)}>{busy ? 'Moment …' : mode === 'new' ? 'Stand eröffnen' : 'Beitreten'}</button>
+          <button className="btn main" disabled={busy || (mode === 'join' && code.length !== 11)}>{busy ? 'Moment …' : mode === 'new' ? 'Stand eröffnen' : 'Beitreten'}</button>
         </form>
         <div className="start-more">
           <button className="link" onClick={() => createStand('Beispiel-Stand', 'Demo', demo)}>Erst mit Beispieldaten ausprobieren</button>
+          {cloud && <a className="link" href="#zentrale">Zentrale für mehrere Stände</a>}
           <button className="link" onClick={() => file.current!.click()}>Sicherung laden</button>
           <input ref={file} type="file" accept=".json,application/json" hidden onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importBackup(await f.text()).catch(x => toast(x.message, { bad: true })) }} />
         </div>

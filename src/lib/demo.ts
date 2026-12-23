@@ -36,5 +36,6 @@ export function demo(mk: Mk): Row[] {
   }
   items.forEach(i => out.push(mk('move', { itemId: i.row.id, qty: (sold.get(i.row.id) ?? 0) + Math.round(i.rate * i.left), ts: addDays(today, -19), reason: 'buy' })))
   out.push(mk('debt', { personId: people[1].id, amount: -500, ts: addDays(today, -2) }))
+  out.push(mk('debt', { personId: people[3].id, amount: -5000, ts: addDays(today, -1), note: 'Im Voraus bezahlt' }))
   return [...cats, ...items.map(i => i.row), ...people, ...out]
 }

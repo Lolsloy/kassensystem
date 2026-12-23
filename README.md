@@ -8,7 +8,8 @@ Kasse für einen Verkaufsstand: kassieren, Vorräte, Statistik und Schulden. Lä
 - **Artikel**: eigene Kategorien und Artikel mit Icon, eigenem Foto oder nur Text, Suche, Bestand
 - **Einkaufszettel**: lernt aus jedem Verkaufstag, was wann leer ist und wie viel du brauchst
 - **Statistik**: Plus, Umsatz, Renner, Verlauf, Ausgaben, Storno, Export für Excel
-- **Schulden**: Person suchen, Schulden erhöhen oder Zahlung eintragen
+- **Konten**: ein Konto pro Person, vorher eingezahlt ist Guthaben, unter null sind es Schulden
+- **Zentrale**: alle Stände mit Vergleich, Vorräten, Statistik und Codes, geöffnet mit dem Chef-Code
 - **Tour**: führt beim ersten Öffnen durch alle Bereiche, Texte in `src/ui/Tour.tsx`
 - **Mehrere Geräte**: Helfer treten mit dem Stand-Code bei
 
@@ -28,7 +29,7 @@ Verbunden mit dem Projekt „Proben-App“. Die Kasse nutzt dort nur eigene Tabe
 
 Für ein anderes Projekt: [`supabase/setup.sql`](supabase/setup.sql) dort im SQL-Editor ausführen und Adresse und „publishable key“ in [`src/config.ts`](src/config.ts) eintragen. Niemals den „secret key“ oder „service_role“.
 
-**Sicherheit:** Es gibt keine Konten. Wer den Stand-Code kennt, sieht und ändert alles, auch die Schulden. Unter „Stand“ lässt sich ein neuer Code machen, dann gilt der alte nicht mehr.
+**Sicherheit:** Es gibt keine Konten. Wer den Stand-Code kennt, sieht und ändert alles, auch die Schulden. Unter „Stand“ lässt sich ein neuer Code machen, dann gilt der alte nicht mehr. Gehört der Stand zu einer Zentrale, geht das nur dort. Die Stand-Codes liegen dafür lesbar in `kasse_hq_stands`, die Tabelle ist von außen gesperrt.
 
 ## Aufbau
 

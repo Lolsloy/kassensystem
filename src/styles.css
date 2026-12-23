@@ -343,3 +343,28 @@ th:first-child, td:first-child { text-align: left; }
 .tour-card .actions { flex-wrap: nowrap; }
 .tour-card .actions .btn { flex: 0 1 auto; padding: 0 14px; }
 .tour-card .skip { margin-right: auto; border-color: transparent; padding-left: 0; }
+
+/* Konten */
+.debt-hero .credit strong { color: #7fe3c9; }
+.debt-hero strong { font-size: clamp(32px, 7vw, 52px); }
+.meter.credit { background: color-mix(in oklab, var(--good) 18%, var(--card)); } .meter.credit u { background: var(--good); }
+.right { text-align: right; }
+.small { font-size: 13px; }
+
+/* Zentrale */
+.hq-top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 16px; padding: 10px 28px; background: var(--deep); color: var(--on-deep); }
+.hq-top b { font: 700 20px var(--display); } .hq-top .btn { background: #ffffff14; border-color: #ffffff26; min-height: 42px; }
+.full { grid-column: 1 / -1; }
+.chips.scroll { flex-wrap: nowrap; overflow-x: auto; padding: 2px; scrollbar-width: thin; }
+.chips.scroll button { flex: none; background: var(--card); }
+.chips [aria-pressed='true'], .chips.scroll [aria-pressed='true'] { background: #0d3b36; border-color: #0d3b36; color: #fff; }
+[data-theme='dark'] .chips.scroll [aria-pressed='true'] { background: #1b6b5e; border-color: #1b6b5e; }
+.tallrows { max-height: 330px; overflow-y: auto; }
+.matrix { max-height: 460px; } .matrix td, .matrix th { padding: 9px 12px; white-space: nowrap; }
+.matrix th { position: sticky; top: 0; background: var(--card); z-index: 1; }
+.matrix td:first-child, .matrix th:first-child { position: sticky; left: 0; background: var(--card); padding-left: 0; white-space: normal; min-width: 110px; } .matrix th:first-child { z-index: 2; }
+.boss { font-size: 20px !important; overflow-wrap: anywhere; }
+.heat { display: grid; gap: 3px; } .heat > div { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
+.heat i { height: 28px; border-radius: 6px; } .heat b { font-size: 13px; } .heat small { text-align: center; font-size: 12px; }
+.scale { display: flex; align-items: center; gap: 8px; } .scale i { width: 90px; height: 10px; border-radius: 5px; background: linear-gradient(90deg, color-mix(in oklab, var(--plus) 14%, var(--card)), var(--plus)); }
+@media (max-width: 820px) { .hq-top { padding-inline: 14px; } }

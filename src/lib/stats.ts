@@ -112,3 +112,26 @@ export function habits(m: Model) {
   const best = [...day].sort((a, b) => b[1] - a[1])[0]
   return { weekday: avg.indexOf(Math.max(...avg)), weekdayAvg: Math.max(...avg), hour: hour.indexOf(Math.max(...hour)), record: { day: best[0], revenue: best[1] }, days: day.size }
 }
+
+/** Auf Konten eingezahltes Geld: abbezahlte Schulden und neues Guthaben. */
+export const paidIn = (m: Model, from: number, to: number) => m.debts.reduce((a, d) => a + (d.amount < 0 && d.ts >= from && d.ts < to ? -d.amount : 0), 0)
+
+export function sellers(m: Model, from: number, to: number) {
+  const map = new Map<string, { name: string; revenue: number; count: number }>()
+  for (const s of m.valid) if (s.ts >= from && s.ts < to) {
+    const k = s.seller ?? '', x = map.get(k) ?? { name: k, revenue: 0, count: 0 }
+    x.revenue += s.total; x.count++; map.set(k, x)
+  }
+  return [...map.values()].sort((a, b) => b.revenue - a.revenue)
+}
+
+export function heat(m: Model) {
+  const days = Array.from({ length: 7 }, () => new Set<number>())
+  const sum = Array.from({ length: 7 }, () => Array(24).fill(0) as number[])
+  for (const s of m.valid) { const d = new Date(s.ts), w = d.getDay(); days[w].add(dayStart(s.ts)); sum[w][d.getHours()] += s.total }
+  if (days.reduce((a, d) => a + d.size, 0) < 3) return null
+  const avg = sum.map((r, w) => r.map(v => (days[w].size ? v / days[w].size : 0)))
+  const used = Array.from({ length: 24 }, (_, h) => h).filter(h => sum.some(r => r[h] > 0))
+  const hours = Array.from({ length: used.at(-1)! - used[0] + 1 }, (_, i) => used[0] + i)
+  return { avg, hours, days: days.map(d => d.size), max: Math.max(...avg.flat()) }
+}

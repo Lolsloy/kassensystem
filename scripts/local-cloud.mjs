@@ -5,7 +5,9 @@ import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 
-const FN = { kasse_create: ['p_id', 'p_code'], kasse_pull: ['p_code', 'p_since'], kasse_push: ['p_code', 'p_rows'], kasse_change_code: ['p_old', 'p_new'] }
+const FN = { kasse_create: ['p_id', 'p_code'], kasse_pull: ['p_code', 'p_since'], kasse_push: ['p_code', 'p_rows'], kasse_change_code: ['p_old', 'p_new'],
+  kasse_hq_create: ['p_code'], kasse_hq_list: ['p_code'], kasse_hq_add: ['p_code', 'p_stand_code'], kasse_hq_pull: ['p_code', 'p_stand', 'p_since'],
+  kasse_hq_new_code: ['p_code', 'p_stand', 'p_new'], kasse_hq_remove: ['p_code', 'p_stand'], kasse_hq_change_code: ['p_old', 'p_new'] }
 
 export async function startCloud(port = 0) {
   const db = new PGlite()

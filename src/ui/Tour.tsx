@@ -8,12 +8,12 @@ const STEPS: Step[] = [
   { icon: 'convenience-store', title: 'Willkommen an deinem Stand!', text: 'Ich zeige dir in einer Minute, wo alles ist.' },
   { page: 'kasse', at: '.awning', icon: 'label', title: 'Die Markise', text: 'Jede Bahn ist eine Kategorie. Tippe eine an, dann siehst du nur diese Artikel.' },
   { page: 'kasse', at: '.till .item, .till .empty', icon: 'hamburger', title: 'Antippen und verkaufen', text: 'Hier liegen deine Artikel. Ein Tipp legt einen auf den Bon, zwei Tipps legen zwei.' },
-  { page: 'kasse', at: '.till aside .bon, .cartbar', icon: 'money-with-wings', title: 'Der Bon', text: 'Der Bon rechnet mit. Beim Kassieren zeigt er das Rückgeld, oder du schreibst den Betrag bei jemandem auf. Am Handy erscheint er unten nach dem ersten Artikel.' },
+  { page: 'kasse', at: '.till aside .bon, .cartbar', icon: 'money-with-wings', title: 'Der Bon', text: 'Der Bon rechnet mit. Beim Kassieren zeigt er das Rückgeld, oder du buchst es auf das Konto einer Person. Am Handy erscheint er unten nach dem ersten Artikel.' },
   { page: 'artikel', at: '.bar .btn.main', icon: 'package', title: 'Neue Artikel', text: 'Name, Preis und ein Icon oder eigenes Foto. Mit dem Einkaufspreis weiß die Kasse, was dir übrig bleibt.' },
   { page: 'artikel', at: '.bar .seg', icon: 'shopping-bags', title: 'Der Einkaufszettel', text: 'Die Kasse lernt aus jedem Verkaufstag. Unter „Einkaufen“ steht, was bald leer ist und wie viel du wahrscheinlich brauchst.' },
   { page: 'statistik', at: '.hero > div:first-child, .page .empty', icon: 'star', title: 'Dein Plus', text: 'Hier siehst du, was der Tag gebracht hat, was am besten läuft und wann am meisten los ist.' },
-  { page: 'schulden', at: '.search.tall', icon: 'red-heart', title: 'Wer schuldet dir was?', text: 'Namen eintippen, Person öffnen, dann mehr Schulden oder eine Zahlung eintragen. Neue Namen legst du gleich hier an.' },
-  { page: 'stand', at: 'nav a[href="#stand"]', icon: 'teddy-bear', title: 'Helfer dazuholen', text: 'Unter „Stand“ findest du den Code für andere Geräte, das Tagesziel und das dunkle Design. Die Tour kannst du dort noch mal starten.' },
+  { page: 'schulden', at: '.search.tall', icon: 'red-heart', title: 'Konten für Stammgäste', text: 'Wer vorher einzahlt, hat Guthaben. Wer später zahlt, hat Schulden. Namen eintippen, Person öffnen, Betrag eintragen.' },
+  { page: 'stand', at: 'nav a[href="#stand"]', icon: 'teddy-bear', title: 'Helfer dazuholen', text: 'Unter „Stand“ findest du den Code für andere Geräte, das Tagesziel und die Zentrale für mehrere Stände. Die Tour kannst du dort noch mal starten.' },
   { icon: 'party-popper', title: 'Das war’s, viel Erfolg!', text: 'Jetzt gehört der Stand dir.' },
 ]
 const KEY = 'kasse-tour'

@@ -93,6 +93,8 @@ export async function joinStand(input: string, seller: string) {
 export function explain(e: unknown) {
   const m = e instanceof Error ? e.message : String(e)
   if (m.includes('bad_code')) return 'Diesen Code gibt es nicht. Prüf ihn bitte noch mal.'
+  if (m.includes('bad_hq')) return 'Diesen Chef-Code gibt es nicht. Prüf ihn bitte noch mal.'
+  if (m.includes('has_hq')) return 'Dieser Stand gehört schon zu einer Zentrale. Nur dort lässt sich der Code verwalten.'
   if (/fetch|network|load failed/i.test(m)) return 'Keine Verbindung. Bitte Internet prüfen und noch mal versuchen.'
   return 'Das hat nicht geklappt: ' + m
 }

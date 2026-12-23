@@ -1,10 +1,18 @@
 import type { Row } from './types'
 export class CloudError extends Error {}
+export interface Page { stand: string; rows: (Row & { rev: number })[]; more: boolean }
 export interface Cloud {
   create(id: string, code: string): Promise<void>
-  pull(code: string, since: number): Promise<{ stand: string; rows: (Row & { rev: number })[]; more: boolean }>
+  pull(code: string, since: number): Promise<Page>
   push(code: string, rows: Row[]): Promise<void>
   changeCode(old: string, next: string): Promise<void>
+  hqCreate(hq: string): Promise<void>
+  hqList(hq: string): Promise<{ stand: string; code: string }[]>
+  hqAdd(hq: string, standCode: string): Promise<string>
+  hqPull(hq: string, stand: string, since: number): Promise<Page>
+  hqNewCode(hq: string, stand: string, next: string): Promise<void>
+  hqRemove(hq: string, stand: string): Promise<void>
+  hqChangeCode(old: string, next: string): Promise<void>
 }
 /** Ruft die Funktionen aus supabase/setup.sql auf. */
 export function makeCloud(url: string, key: string): Cloud | null {
@@ -21,5 +29,12 @@ export function makeCloud(url: string, key: string): Cloud | null {
     pull: (p_code, p_since) => rpc('kasse_pull', { p_code, p_since }),
     push: (p_code, p_rows) => rpc('kasse_push', { p_code, p_rows }),
     changeCode: (p_old, p_new) => rpc('kasse_change_code', { p_old, p_new }),
+    hqCreate: p_code => rpc('kasse_hq_create', { p_code }),
+    hqList: p_code => rpc('kasse_hq_list', { p_code }),
+    hqAdd: (p_code, p_stand_code) => rpc('kasse_hq_add', { p_code, p_stand_code }),
+    hqPull: (p_code, p_stand, p_since) => rpc('kasse_hq_pull', { p_code, p_stand, p_since }),
+    hqNewCode: (p_code, p_stand, p_new) => rpc('kasse_hq_new_code', { p_code, p_stand, p_new }),
+    hqRemove: (p_code, p_stand) => rpc('kasse_hq_remove', { p_code, p_stand }),
+    hqChangeCode: (p_old, p_new) => rpc('kasse_hq_change_code', { p_old, p_new }),
   }
 }
