@@ -34,7 +34,8 @@ Deno.serve(async req => {
     try { input = JSON.parse(text) ?? {} } catch { return reply(400, { error: 'bad_image' }) }
     const image = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(input.image ?? ''))?.[1]
     if (!image) return reply(400, { error: 'bad_image' })
-    const account = Deno.env.get('CLOUDFLARE_ACCOUNT_ID')?.trim(), token = Deno.env.get('CLOUDFLARE_API_TOKEN')?.trim()
+    const account = Deno.env.get('CLOUDFLARE_ACCOUNT_ID')?.trim(), raw = Deno.env.get('CLOUDFLARE_API_TOKEN')?.trim()
+    const token = raw?.match(/cf[a-z]*_[A-Za-z0-9_-]+/)?.[0] ?? raw // Reste vom Kopieren wie Anführungszeichen weglassen
     if (!account || !token) return reply(503, { error: 'not_set_up', missing: [!account && 'CLOUDFLARE_ACCOUNT_ID', !token && 'CLOUDFLARE_API_TOKEN'].filter(Boolean) })
     const no = await useOne(String(input.code ?? ''))
     if (no) return reply(no === 'bad_code' ? 403 : no === 'failed' ? 500 : 429, { error: no })
@@ -50,6 +51,11 @@ Deno.serve(async req => {
     const b64 = out?.result?.image ?? out?.image
     if (!r.ok || typeof b64 !== 'string') {
       console.error('Cloudflare', r.status, JSON.stringify(out?.errors ?? null).slice(0, 300))
+      if (r.status === 401 || r.status === 403) {
+        // Hilfe bei der Einrichtung: gilt der Token überhaupt, oder fehlt nur das Recht? Der Token selbst wird nie geloggt.
+        const v = await fetch('https://api.cloudflare.com/client/v4/user/tokens/verify', { headers: { authorization: 'Bearer ' + token } }).then(x => x.json()).catch(() => null)
+        console.error('Token-Check', JSON.stringify({ gueltig: v?.success ?? null, status: v?.result?.status ?? null, code: v?.errors?.[0]?.code ?? null, laenge: token.length, form: /^cf[a-z]*_[A-Za-z0-9_-]+$/.test(token) }))
+      }
       return reply(502, { error: r.status === 401 || r.status === 403 || r.status === 404 ? 'bad_key' : r.status === 429 ? 'limit_all' : 'failed' })
     }
     return reply(200, { image: `data:image/${b64.startsWith('/9j') ? 'jpeg' : b64.startsWith('UklG') ? 'webp' : 'png'};base64,${b64}` })

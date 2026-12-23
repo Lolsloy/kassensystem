@@ -194,3 +194,17 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     await expect(c.db.query("select public.kasse_hq_id('x')")).rejects.toThrow('permission denied')
   })
 })
+it('Gezeichnetes Icon freistellen: Magenta, Schatten und Löcher weg, Rot, Rosa, Lila und Weiß bleiben', async () => {
+  const { key } = await import('../src/lib/sticker')
+  const w = 40, px = new Uint8ClampedArray(w * w * 4)
+  const box = (x: number, y: number, s: number, c: number[]) => { for (let j = y; j < y + s; j++) for (let i = x; i < x + s; i++) px.set([...c, 255], (j * w + i) * 4) }
+  box(0, 0, w, [250, 20, 245])
+  box(10, 5, 10, [225, 30, 60]); box(20, 5, 10, [250, 150, 200]); box(10, 15, 10, [120, 50, 190]); box(20, 15, 10, [250, 245, 250])
+  box(18, 13, 4, [250, 20, 245]) // Loch
+  box(12, 25, 8, [150, 5, 115]) // Schatten
+  const m = key(px, w, w)!, at = (x: number, y: number) => m[y * w + x]
+  expect([at(12, 8), at(27, 8), at(12, 20), at(27, 20)]).toEqual([1, 1, 1, 1])
+  expect([at(2, 2), at(19, 14), at(15, 28)]).toEqual([0, 0, 0])
+  px.fill(255)
+  expect(key(px, w, w)).toBeNull()
+})

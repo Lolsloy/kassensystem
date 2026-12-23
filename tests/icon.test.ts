@@ -27,12 +27,13 @@ afterAll(async () => { vi.unstubAllGlobals(); await local.stop() })
 
 test('Icon zeichnen: nur mit Schlüssel, gültigem Code und unter dem Limit', async () => {
   expect(await ask({ code: 'AAAAA-AAAAA', image: IMG })).toEqual([503, { error: 'not_set_up', missing: ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN'] }])
-  env.CLOUDFLARE_ACCOUNT_ID = ' konto '; env.CLOUDFLARE_API_TOKEN = 'token'
+  env.CLOUDFLARE_ACCOUNT_ID = ' konto '; env.CLOUDFLARE_API_TOKEN = 'Bearer cfut_abc123"'
   expect(await ask({ code: 'XXXXX-XXXXX', image: IMG })).toEqual([403, { error: 'bad_code' }])
   expect((await ask({ code: 'AAAAA-AAAAA', image: 'http://boese' }))[0]).toBe(400)
   expect((await ask({ code: 'AAAAA-AAAAA', image: IMG + 'A'.repeat(500_000) }))[0]).toBe(413)
   expect(calls.length).toBe(0)
   expect(await ask({ code: 'AAAAA-AAAAA', image: IMG, name: 'Baklava "<x>' })).toEqual([200, { image: 'data:image/jpeg;base64,/9jabc' }])
+  expect(calls[0].init.headers.authorization).toBe('Bearer cfut_abc123')
   expect(calls[0].url).toContain('/accounts/konto/ai/run/@cf/')
   expect(calls[0].init.body.get('prompt')).toContain('it is: Baklava')
   expect(calls[0].init.body.get('input_image_0').size).toBe(4)

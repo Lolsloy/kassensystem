@@ -36,7 +36,7 @@ export function key(px: Uint8ClampedArray, w: number, h: number): Uint8Array | n
   const bg = edge.sort((a, b) => a - b)[edge.length >> 1]
   if (bg < 120) return null
   const m = new Uint8Array(n)
-  for (let i = 0; i < n; i++) m[i] = pink(i) > bg * 0.6 ? 0 : 1
+  for (let i = 0; i < n; i++) m[i] = pink(i) > bg * 0.6 || (pink(i) > 24 && pink(i) > Math.max(px[i * 4], px[i * 4 + 2]) * 0.56) ? 0 : 1 // zweiter Teil: Schatten auf dem Magenta
   return keepBig(m, w, h)
 }
 /** Krümel neben dem Motiv entfernen. */
@@ -57,6 +57,16 @@ function keepBig(m: Uint8Array, w: number, h: number) {
 }
 /** Einen Pixel schmaler, damit kein farbiger Saum vom Hintergrund bleibt. */
 const thin = (m: Uint8Array, w: number, h: number) => m.map((v, i) => (v && (i % w === 0 || m[i - 1]) && (i % w === w - 1 || m[i + 1]) && (i < w || m[i - w]) && (i >= w * (h - 1) || m[i + w]) ? 1 : 0))
+/** Magenta-Schimmer herausrechnen: am Rand ganz, innen nur bei fast weißen und grauen Flächen. */
+function unpink(px: Uint8ClampedArray, m: Uint8Array, w: number, h: number) {
+  let inner = m
+  for (let k = 0; k < 4; k++) inner = thin(inner, w, h)
+  for (let i = 0; i < m.length; i++) {
+    const o = i * 4, extra = Math.min(px[o], px[o + 2]) - px[o + 1]
+    if (extra <= 0 || (inner[i] && extra > 34)) continue
+    px[o] -= extra; px[o + 2] -= extra
+  }
+}
 const canvas = (w: number, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', { willReadFrequently: true })!] as const }
 
 /** level 0 bis 100: wie viel vom Hintergrund weg soll. ok = false, wenn kein klares Motiv übrig bleibt. */
@@ -71,7 +81,8 @@ export async function sticker(src: string, kind: Cut, level: number): Promise<{ 
     box = [(W - d) / 2, (H - d) / 2, d, d]
     g.globalCompositeOperation = 'destination-in'; g.beginPath(); g.arc(W / 2, H / 2, d / 2, 0, 7); g.fill()
   } else {
-    const data = g.getImageData(0, 0, W, H), m = kind === 'drawn' ? thin(thin(key(data.data, W, H) ?? mask(data.data, W, H, 14 + level * 0.9), W, H), W, H) : mask(data.data, W, H, 14 + level * 0.9)
+    const data = g.getImageData(0, 0, W, H), keyed = kind === 'drawn' ? key(data.data, W, H) : null, m = kind === 'drawn' ? thin(thin(keyed ?? mask(data.data, W, H, 14 + level * 0.9), W, H), W, H) : mask(data.data, W, H, 14 + level * 0.9)
+    if (keyed) { unpink(data.data, m, W, H); g.putImageData(data, 0, 0) }
     let x0 = W, y0 = H, x1 = 0, y1 = 0, count = 0
     m.forEach((v, i) => { if (v) { count++; const x = i % W, y = (i / W) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y) } })
     ok = count > W * H * 0.03 && count < W * H * 0.93
@@ -90,7 +101,7 @@ export async function sticker(src: string, kind: Cut, level: number): Promise<{ 
   const [s, sg] = canvas(OUT)
   sg.drawImage(a, 0, 0); sg.globalCompositeOperation = 'source-in'; sg.fillStyle = '#fff'; sg.fillRect(0, 0, OUT, OUT)
   const [r, rg] = canvas(OUT)
-  for (let i = 0; i < 28; i++) rg.drawImage(s, Math.cos(i * Math.PI / 14) * rim, Math.sin(i * Math.PI / 14) * rim)
+  if (!drawn) for (let i = 0; i < 28; i++) rg.drawImage(s, Math.cos(i * Math.PI / 14) * rim, Math.sin(i * Math.PI / 14) * rim)
   rg.drawImage(a, 0, 0)
   // Glanz von links oben, damit es zu den anderen Icons passt
   const [l, lg] = canvas(OUT), gl = lg.createLinearGradient(0, 0, OUT * 0.8, OUT)
