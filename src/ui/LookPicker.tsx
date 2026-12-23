@@ -1,13 +1,20 @@
-import { ImagePlus, Search, Sparkles, Trash2, X } from 'lucide-react'
+import { ImagePlus, WandSparkles, Search, Sparkles, Trash2, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { matches } from '../lib/format'
 import icons from '../lib/icons.json'
-import { shrink } from '../lib/image'
+import { shrink, toJpeg } from '../lib/image'
 import { sticker, type Cut } from '../lib/sticker'
-import { patch, useKasse } from '../lib/store'
+import { cloud, patch, useKasse } from '../lib/store'
 import type { Look } from '../lib/types'
 import { Pic, Seg, toast } from './base'
 
+const NO: Record<string, string> = {
+  not_set_up: 'Icon zeichnen ist noch nicht eingerichtet. Der Admin muss erst den Cloudflare-Schlüssel eintragen.',
+  bad_key: 'Der Cloudflare-Schlüssel stimmt nicht. Der Admin muss ihn prüfen.',
+  bad_code: 'Der Stand-Code gilt nicht mehr. Frag deinen Admin.',
+  limit_stand: 'Für heute sind an diesem Stand genug Icons gezeichnet. Morgen geht es weiter.',
+  limit_all: 'Das kostenlose Kontingent ist für heute leer. Morgen geht es weiter.',
+}
 const ALL = Object.entries(icons)
 /** Bild, Icon oder nur Text: für Artikel und Kategorien gleich. */
 export function LookPicker({ value, onChange, name, color }: { value: Look; onChange: (l: Look) => void; name: string; color?: string }) {
@@ -16,7 +23,7 @@ export function LookPicker({ value, onChange, name, color }: { value: Look; onCh
   const [busy, setBusy] = useState(false)
   // Ausgangsfoto, damit man zwischen Foto und Icon hin und her wechseln kann
   const [photo, setPhoto] = useState(value.image && !value.cut ? value.image : ''), [look, setLook] = useState<'photo' | Cut>('photo'), [level, setLevel] = useState(35), [warn, setWarn] = useState(false)
-  const run = useRef(0)
+  const run = useRef(0), [drawing, setDrawing] = useState(false)
   const { model, meta } = useKasse(), hidden = model.settings.hidden ?? []
   const [del, setDel] = useState(false), [ask, setAsk] = useState('')
   const users = (src: string) => [...model.items, ...model.categories].filter(x => x.image === src)
@@ -33,6 +40,16 @@ export function LookPicker({ value, onChange, name, color }: { value: Look; onCh
     const id = ++run.current
     if (kind === 'photo') { setWarn(false); return onChange({ image: src }) }
     try { const r = await sticker(src, kind, lv); if (id === run.current) { setWarn(!r.ok); onChange({ image: r.image, cut: true }) } } catch { toast('Aus diesem Bild kann ich kein Icon machen', { bad: true }) }
+  }
+  const draw = async () => {
+    if (!cloud || !meta?.registered) return toast('Zeichnen geht nur mit einem echten Stand und Internet', { bad: true })
+    const id = ++run.current
+    setDrawing(true)
+    try {
+      const raw = await cloud.drawIcon(meta.code, await toJpeg(photo), name)
+      const r = await sticker(raw, 'drawn', 20)
+      if (id === run.current) { setLook('drawn'); setWarn(!r.ok); onChange({ image: r.image, cut: true }) }
+    } catch (e) { if (id === run.current) toast(navigator.onLine ? NO[(e as Error).message] ?? 'Das Zeichnen hat nicht geklappt. Versuch es noch mal.' : 'Zum Zeichnen brauchst du Internet', { bad: true }) } finally { setDrawing(false) }
   }
   const file = useRef<HTMLInputElement>(null)
   const list = ALL.filter(([k, t]) => !hidden.includes(k) && matches(t + ' ' + k, q))
@@ -60,8 +77,11 @@ export function LookPicker({ value, onChange, name, color }: { value: Look; onCh
       {mode === 'image' && <div className="drop" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); take(e.dataTransfer.files[0]) }}>
         <input ref={file} type="file" accept="image/*" hidden onChange={e => { take(e.target.files?.[0]); e.target.value = '' }} />
         <button type="button" className="btn" disabled={busy} onClick={() => file.current!.click()}><ImagePlus size={18} />{busy ? 'Moment …' : photo ? 'Anderes Bild' : 'Foto machen oder auswählen'}</button>
-        {photo && <button type="button" className="btn quiet" onClick={() => { setPhoto(''); onChange({}) }}><Trash2 size={18} />Entfernen</button>}
+        {photo && <button type="button" className="btn quiet" onClick={() => { run.current++; setLook('photo'); setPhoto(''); onChange({}) }}><Trash2 size={18} />Entfernen</button>}
         {photo && <div className="to-icon"><b><Sparkles size={16} />Soll das Bild ein Icon werden?</b>
+          <button type="button" className="btn main" disabled={drawing || busy} onClick={draw}><WandSparkles size={18} />{drawing ? 'Wird gezeichnet …' : look === 'drawn' ? 'Noch mal neu zeichnen' : 'Icon zeichnen'}</button>
+          <p className={look === 'drawn' && warn ? 'err' : 'muted small'}>{look === 'drawn' ? (warn ? 'Das ist nicht sauber geworden. Lass es noch mal zeichnen.' : 'Gefällt es dir nicht? Jedes Mal kommt ein anderes heraus.') : 'Eine KI zeichnet daraus ein neues Icon. Das Foto geht dafür an Cloudflare, also bitte keine Personen.'}</p>
+          <span className="small muted">Oder das Foto selbst nehmen:</span>
           <Seg label="Bildart" value={look} onChange={k => make(photo, k)} options={[['photo', 'Nein, Foto'], ['cut', 'Ausschneiden'], ['round', 'Rund']]} />
           {look === 'cut' && <label className="field"><span>Hintergrund entfernen: weniger oder mehr</span><input type="range" min={0} max={100} value={level} onChange={e => make(photo, 'cut', +e.target.value)} /></label>}
           {look === 'cut' && <p className={warn ? 'err' : 'muted small'}>{warn ? 'Ich erkenne kein klares Motiv. Schieb den Regler oder nimm „Rund“.' : 'Am schönsten wird es mit einfarbigem Untergrund.'}</p>}

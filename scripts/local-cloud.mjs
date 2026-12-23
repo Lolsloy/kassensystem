@@ -11,7 +11,7 @@ const FN = { kasse_create: ['p_id', 'p_code'], kasse_pull: ['p_code', 'p_since']
 
 export async function startCloud(port = 0, admin = '') {
   const db = new PGlite()
-  await db.exec('create role anon; create role authenticated;')
+  await db.exec('create role anon; create role authenticated; create role service_role;')
   const sql = readFileSync(new URL('../supabase/setup.sql', import.meta.url), 'utf8')
   await db.exec(sql)
   await db.exec(sql) // muss wiederholbar sein

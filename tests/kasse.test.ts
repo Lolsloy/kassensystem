@@ -185,6 +185,8 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     await expect(a.pull('LLLLL-LLLLL', 0)).rejects.toThrow('bad_code')
     expect((await own(`select count(*)::int as n from public.kasse_rows where stand_id = '${s4}'`)).rows[0].n).toBe(0)
     expect((await a.pull('FFFFF-FFFFF', 0)).rows.length).toBe(2)
+    // Icon zeichnen: zählen darf nur die Edge Function
+    await expect(c.db.query(`select public.kasse_icon_use('FFFFF-FFFFF')`)).rejects.toThrow('permission denied')
     await a.hqChangeCode(H, 'JJJJJ-JJJJJ-JJJJJ')
     await expect(a.hqList(H)).rejects.toThrow('bad_hq')
     await expect(c.db.query('select * from public.kasse_hq_stands')).rejects.toThrow('permission denied')

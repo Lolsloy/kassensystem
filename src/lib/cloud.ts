@@ -6,6 +6,8 @@ export interface Cloud {
   pull(code: string, since: number): Promise<Page>
   push(code: string, rows: Row[]): Promise<void>
   changeCode(old: string, next: string): Promise<void>
+  /** Lässt aus einem Foto (JPEG) ein neues Icon zeichnen. */
+  drawIcon(code: string, image: string, name: string): Promise<string>
   hqList(hq: string): Promise<{ stand: string; code: string }[]>
   hqAdd(hq: string, standCode: string): Promise<string>
   hqPull(hq: string, stand: string, since: number): Promise<Page>
@@ -29,6 +31,12 @@ export function makeCloud(url: string, key: string): Cloud | null {
     pull: (p_code, p_since) => rpc('kasse_pull', { p_code, p_since }),
     push: (p_code, p_rows) => rpc('kasse_push', { p_code, p_rows }),
     changeCode: (p_old, p_new) => rpc('kasse_change_code', { p_old, p_new }),
+    drawIcon: async (code, image, name) => {
+      const r = await fetch(`${url}/functions/v1/kasse-icon`, { method: 'POST', headers: { apikey: key, 'content-type': 'application/json' }, body: JSON.stringify({ code, image, name }) })
+      const out = await r.json().catch(() => null)
+      if (!r.ok || !out?.image) throw new CloudError(out?.error ?? 'failed')
+      return out.image
+    },
     hqList: p_code => rpc('kasse_hq_list', { p_code }),
     hqAdd: (p_code, p_stand_code) => rpc('kasse_hq_add', { p_code, p_stand_code }),
     hqPull: (p_code, p_stand, p_since) => rpc('kasse_hq_pull', { p_code, p_stand, p_since }),

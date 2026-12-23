@@ -224,3 +224,27 @@ begin
 end $$;
 revoke execute on function public.kasse_hq_delete_stand(text, uuid) from public, anon, authenticated;
 grant execute on function public.kasse_hq_delete_stand(text, uuid) to anon, authenticated;
+
+-- Icon zeichnen: zählt mit, damit niemand das kostenlose Kontingent leer macht.
+-- Nur die Edge Function kasse-icon darf das aufrufen, der Browser nicht.
+create table if not exists public.kasse_icon_uses (
+  stand_id uuid not null references public.kasse_stands (id) on delete cascade,
+  day date not null,
+  n int not null default 0,
+  primary key (stand_id, day)
+);
+alter table public.kasse_icon_uses enable row level security;
+revoke all on public.kasse_icon_uses from public, anon, authenticated;
+create or replace function public.kasse_icon_use(p_code text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v uuid; d date := (now() at time zone 'utc')::date;
+begin
+  select id into v from public.kasse_stands where code_hash = public.kasse_hash(p_code);
+  if v is null then raise exception 'bad_code'; end if;
+  perform pg_advisory_xact_lock(727401);
+  if coalesce((select n from public.kasse_icon_uses where stand_id = v and day = d), 0) >= 120 then raise exception 'limit_stand'; end if;
+  if (select coalesce(sum(n), 0) from public.kasse_icon_uses where day = d) >= 250 then raise exception 'limit_all'; end if;
+  insert into public.kasse_icon_uses as u (stand_id, day, n) values (v, d, 1) on conflict (stand_id, day) do update set n = u.n + 1;
+end $$;
+revoke execute on function public.kasse_icon_use(text) from public, anon, authenticated;
+grant execute on function public.kasse_icon_use(text) to service_role;

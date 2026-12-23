@@ -1,6 +1,7 @@
 // Macht aus einem Foto ein Icon: Hintergrund weg, zuschneiden, weißer Rand und weicher Schatten wie bei einem Sticker.
 // Läuft komplett auf dem Gerät. Klappt gut bei ruhigem, einfarbigem Hintergrund.
-export type Cut = 'cut' | 'round'
+/** drawn = von der KI gezeichnet: nur freistellen, ohne Rand und Glanz. */
+export type Cut = 'cut' | 'round' | 'drawn'
 const S = 320, OUT = 256
 
 /** Vom Rand aus wird alles gelöscht, was der Randfarbe ähnelt. 1 = Motiv, 0 = Hintergrund. */
@@ -28,6 +29,16 @@ export function mask(px: Uint8ClampedArray, w: number, h: number, tol: number): 
   }
   return keepBig(m, w, h)
 }
+/** Gezeichnete Icons stehen auf Magenta: genau diese Farbe überall entfernen, auch in Löchern. null, wenn der Hintergrund anders ist. */
+export function key(px: Uint8ClampedArray, w: number, h: number): Uint8Array | null {
+  const n = w * h, pink = (i: number) => Math.min(px[i * 4], px[i * 4 + 2]) - px[i * 4 + 1], edge: number[] = []
+  for (let x = 0; x < w; x++) edge.push(pink(x), pink((h - 1) * w + x))
+  const bg = edge.sort((a, b) => a - b)[edge.length >> 1]
+  if (bg < 120) return null
+  const m = new Uint8Array(n)
+  for (let i = 0; i < n; i++) m[i] = pink(i) > bg * 0.6 ? 0 : 1
+  return keepBig(m, w, h)
+}
 /** Krümel neben dem Motiv entfernen. */
 function keepBig(m: Uint8Array, w: number, h: number) {
   const seen = new Uint8Array(m.length), parts: number[][] = []
@@ -44,6 +55,8 @@ function keepBig(m: Uint8Array, w: number, h: number) {
   for (const p of parts) if (p.length < max * 0.06) p.forEach(i => { m[i] = 0 })
   return m
 }
+/** Einen Pixel schmaler, damit kein farbiger Saum vom Hintergrund bleibt. */
+const thin = (m: Uint8Array, w: number, h: number) => m.map((v, i) => (v && (i % w === 0 || m[i - 1]) && (i % w === w - 1 || m[i + 1]) && (i < w || m[i - w]) && (i >= w * (h - 1) || m[i + w]) ? 1 : 0))
 const canvas = (w: number, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d', { willReadFrequently: true })!] as const }
 
 /** level 0 bis 100: wie viel vom Hintergrund weg soll. ok = false, wenn kein klares Motiv übrig bleibt. */
@@ -58,7 +71,7 @@ export async function sticker(src: string, kind: Cut, level: number): Promise<{ 
     box = [(W - d) / 2, (H - d) / 2, d, d]
     g.globalCompositeOperation = 'destination-in'; g.beginPath(); g.arc(W / 2, H / 2, d / 2, 0, 7); g.fill()
   } else {
-    const data = g.getImageData(0, 0, W, H), m = mask(data.data, W, H, 14 + level * 0.9)
+    const data = g.getImageData(0, 0, W, H), m = kind === 'drawn' ? thin(thin(key(data.data, W, H) ?? mask(data.data, W, H, 14 + level * 0.9), W, H), W, H) : mask(data.data, W, H, 14 + level * 0.9)
     let x0 = W, y0 = H, x1 = 0, y1 = 0, count = 0
     m.forEach((v, i) => { if (v) { count++; const x = i % W, y = (i / W) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y) } })
     ok = count > W * H * 0.03 && count < W * H * 0.93
@@ -71,9 +84,9 @@ export async function sticker(src: string, kind: Cut, level: number): Promise<{ 
     box = [x0, y0, x1 - x0 + 1, y1 - y0 + 1]
   }
   // Einpassen, Farben etwas kräftiger, weißer Rand, Schatten
-  const rim = 7, room = OUT - 2 * rim - 12, f = room / Math.max(box[2], box[3]), dw = box[2] * f, dh = box[3] * f, dx = (OUT - dw) / 2, dy = (OUT - dh) / 2 - 2
+  const drawn = kind === 'drawn', rim = drawn ? 0 : 7, room = OUT - 2 * rim - 12, f = room / Math.max(box[2], box[3]), dw = box[2] * f, dh = box[3] * f, dx = (OUT - dw) / 2, dy = (OUT - dh) / 2 - 2
   const [a, ag] = canvas(OUT)
-  ag.filter = 'saturate(1.18) contrast(1.05) brightness(1.03)'; ag.drawImage(c, box[0], box[1], box[2], box[3], dx, dy, dw, dh)
+  if (!drawn) ag.filter = 'saturate(1.18) contrast(1.05) brightness(1.03)'; ag.drawImage(c, box[0], box[1], box[2], box[3], dx, dy, dw, dh)
   const [s, sg] = canvas(OUT)
   sg.drawImage(a, 0, 0); sg.globalCompositeOperation = 'source-in'; sg.fillStyle = '#fff'; sg.fillRect(0, 0, OUT, OUT)
   const [r, rg] = canvas(OUT)
@@ -83,7 +96,7 @@ export async function sticker(src: string, kind: Cut, level: number): Promise<{ 
   const [l, lg] = canvas(OUT), gl = lg.createLinearGradient(0, 0, OUT * 0.8, OUT)
   gl.addColorStop(0, 'rgba(255,255,255,.28)'); gl.addColorStop(0.45, 'rgba(255,255,255,0)'); gl.addColorStop(1, 'rgba(40,20,60,.16)')
   lg.drawImage(a, 0, 0); lg.globalCompositeOperation = 'source-in'; lg.fillStyle = gl; lg.fillRect(0, 0, OUT, OUT)
-  rg.drawImage(l, 0, 0)
+  if (!drawn) rg.drawImage(l, 0, 0)
   const [o, og] = canvas(OUT)
   og.shadowColor = 'rgba(15,40,36,.32)'; og.shadowBlur = 6; og.shadowOffsetY = 3; og.drawImage(r, 0, 0)
   const webp = o.toDataURL('image/webp', 0.88)

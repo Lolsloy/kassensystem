@@ -28,3 +28,12 @@ function hasAlpha(img: HTMLImageElement) {
   const d = g.getImageData(0, 0, 16, 16).data
   return [0, 15, 240, 255].some(i => d[i * 4 + 3] < 40)
 }
+/** Für die Zeichen-KI: JPEG unter 512 Pixel auf weißem Grund. */
+export async function toJpeg(src: string, size = 480): Promise<string> {
+  const img = new Image(); img.src = src; await img.decode()
+  const c = document.createElement('canvas'); c.width = c.height = size
+  const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, size, size)
+  const w = img.naturalWidth || size, h = img.naturalHeight || size, k = Math.min(size / w, size / h)
+  g.drawImage(img, (size - w * k) / 2, (size - h * k) / 2, w * k, h * k)
+  return c.toDataURL('image/jpeg', 0.9)
+}
