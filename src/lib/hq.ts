@@ -60,6 +60,16 @@ async function load() {
 
 export async function addStall(standCode: string) { await call(need().hqAdd(hq.code!, cleanCode(standCode))); await refresh() }
 export async function removeStall(id: string) { await call(need().hqRemove(hq.code!, id)); data.delete(id); await refresh() }
+/** Endgültig: der Stand und alles darin ist danach aus der Datenbank weg. */
+export async function deleteStall(id: string) { await call(need().hqDelete(hq.code!, id)); data.delete(id); await refresh() }
+/** Sicherung eines Standes. Wird sie später geladen, legt die Kasse ihn mit demselben Code neu an. */
+export const stallBackup = (s: Stall) => JSON.stringify({ app: 'kasse', version: 1, meta: { standId: s.id, code: s.code, since: 0, registered: false, demo: false, seller: '' }, rows: [...data.get(s.id)!.rows.values()] })
+export async function setPerson(s: Stall, id: string, deleted: boolean) {
+  const row = data.get(s.id)?.rows.get(id)
+  if (!row) return
+  await call(need().push(s.code, [{ id, kind: 'person', data: row.data, deleted }]))
+  await refresh()
+}
 export async function renewStallCode(id: string) {
   const next = newCode()
   await call(need().hqNewCode(hq.code!, id, next))

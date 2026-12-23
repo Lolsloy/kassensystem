@@ -1,10 +1,10 @@
 import { motion } from 'motion/react'
-import { ArrowLeft, Copy, Download, Eye, EyeOff, KeyRound, LogOut, Plus, Settings2, Store, Unlink } from 'lucide-react'
+import { ArrowLeft, Copy, Download, Eye, EyeOff, KeyRound, LogOut, Plus, Settings2, Store, Trash2, Unlink } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { cleanCode } from '../lib/code'
 import { setCart } from '../lib/cart'
-import { money, num, setCurrency, time } from '../lib/format'
-import { addStall, align, closeHq, createStall, merge, openHq, refresh, removeStall, renewHqCode, renewStallCode, useHq, type Stall } from '../lib/hq'
+import { matches, money, num, setCurrency, time } from '../lib/format'
+import { addStall, align, closeHq, createStall, deleteStall, merge, openHq, refresh, removeStall, renewHqCode, renewStallCode, setPerson, stallBackup, useHq, type Stall } from '../lib/hq'
 import { topItems, totals, shopping } from '../lib/stats'
 import { joinStand, useKasse } from '../lib/store'
 import { Empty, Field, Modal, Pic, Seg, toast } from '../ui/base'
@@ -74,6 +74,7 @@ function Board({ stalls, code, error }: { stalls: Stall[]; code: string; error: 
         <Paid m={m} r={r} />
         <Heatmap m={m} />
         <Sellers m={m} r={r} />
+        <People stalls={one ? stalls.filter(s => s.id === one.id) : stalls} />
       </div></>}
     <Modal open={add} onClose={() => setAdd(false)} title="Stand hinzufügen"><AddStall stalls={stalls} onDone={() => setAdd(false)} /></Modal>
     <Modal open={!!managed} onClose={() => setManage(null)} title={managed?.name ?? ''}>{managed && <Manage s={managed} onDone={() => setManage(null)} />}</Modal>
@@ -85,7 +86,7 @@ function Compare({ stalls, r, onManage, onPick }: { stalls: Stall[]; r: Range; o
   const [by, setBy] = useState<'revenue' | 'plus'>('revenue')
   const list = stalls.map(s => ({ s, t: totals(s.model, r.from, r.to) })).sort((a, b) => b.t[by] - a.t[by]), max = Math.max(1, ...list.map(x => x.t[by]))
   return <section className="card full"><div className="card-head"><h2>{stalls.length > 1 ? 'Stände im Vergleich' : 'Dieser Stand'}</h2>{stalls.length > 1 && <Seg label="Vergleich" value={by} onChange={setBy} options={[['revenue', 'Umsatz'], ['plus', 'Plus']]} />}</div>
-    <ol className="top">{list.map(({ s, t }, i) => { const owed = [...s.model.balance.values()]; const plus = owed.reduce((a, b) => a + Math.max(0, b), 0), minus = owed.reduce((a, b) => a + Math.max(0, -b), 0)
+    <ol className="top">{list.map(({ s, t }, i) => { const owed = s.model.people.map(p => s.model.balance.get(p.id) ?? 0); const plus = owed.reduce((a, b) => a + Math.max(0, b), 0), minus = owed.reduce((a, b) => a + Math.max(0, -b), 0)
       return <motion.li key={s.id} layout><Pic name={s.name} size={44} /><div className="grow"><div className="top-text"><button className="plain" onClick={() => onPick(s.id)}><b>{s.name}</b></button><span><b>{money(t[by])}</b></span></div><Bar v={t[by]} max={max} i={i} />
         <small>{num(t.count)} Verkäufe, {by === 'revenue' ? `${money(t.plus)} Plus` : `${money(t.revenue)} Umsatz`}{plus > 0 && `, ${money(plus)} Schulden offen`}{minus > 0 && `, ${money(minus)} Guthaben`}</small></div>
         <button className="btn" aria-label={`${s.name} verwalten`} onClick={() => onManage(s.id)}><Settings2 size={18} /><span className="wide-only">Code und mehr</span></button></motion.li> })}</ol>
@@ -114,6 +115,19 @@ function Matrix({ stalls, r }: { stalls: Stall[]; r: Range }) {
   </section>
 }
 
+function People({ stalls }: { stalls: Stall[] }) {
+  const [q, setQ] = useState(''), [ask, setAsk] = useState(''), [busy, setBusy] = useState(false)
+  const all = stalls.flatMap(s => s.model.people.map(p => ({ s, p, b: s.model.balance.get(p.id) ?? 0 })))
+  const list = all.filter(x => matches(x.p.name, q)).sort((a, b) => b.b - a.b)
+  const text = (b: number, s: Stall) => { const v = (Math.abs(b) / 100).toFixed(2).replace('.', ',') + (s.model.settings.currency === 'EUR' ? ' €' : ' CHF'); return b > 0 ? `${v} Schulden` : b < 0 ? `${v} Guthaben` : 'ausgeglichen' }
+  const del = (x: (typeof all)[number]) => { setBusy(true); setPerson(x.s, x.p.id, true).then(() => { setAsk(''); toast(`${x.p.name} gelöscht`, { undo: () => { setPerson(x.s, x.p.id, false).catch(bad) } }) }, bad).finally(() => setBusy(false)) }
+  return <section className="card full"><div className="card-head"><h2>Personen</h2>{all.length > 5 && <input className="personq" value={q} onChange={e => setQ(e.target.value)} placeholder="Name suchen" aria-label="Person suchen" />}</div>
+    {!list.length ? <p className="muted">{all.length ? 'Niemand gefunden.' : 'Noch keine Konten.'}</p> : <ul className="rows tallrows">{list.map(x => <li key={x.p.id}><Pic name={x.p.name} size={38} /><div className="grow"><b>{x.p.name}</b><small>{x.s.name}, {text(x.b, x.s)}</small>
+      {ask === x.p.id && <div className="actions askdel"><small className="err">{x.b ? `Achtung, ${text(x.b, x.s)} gehen damit verloren.` : 'Wirklich löschen?'}</small><button className="btn" onClick={() => setAsk('')}>Abbrechen</button><button className="btn danger" disabled={busy} onClick={() => del(x)}>Löschen</button></div>}</div>
+      {ask !== x.p.id && <button className="round" aria-label={`${x.p.name} löschen`} onClick={() => setAsk(x.p.id)}><Trash2 size={18} /></button>}</li>)}</ul>}
+  </section>
+}
+
 function Codes({ stalls }: { stalls: Stall[] }) {
   return <section className="card"><h2>Codes</h2><p className="muted small">Hat sich jemand abgemeldet? Schick den Code, dann ist alles wieder da.</p>
     <ul className="rows tallrows">{stalls.map(s => <li key={s.id}><div className="grow"><strong className="codeline">{s.code}</strong><small>{s.name}</small></div><button className="round" aria-label={`Code von ${s.name} kopieren`} onClick={() => copy(s.code, `Code von ${s.name}`)}><Copy size={18} /></button></li>)}</ul></section>
@@ -133,9 +147,10 @@ function AddStall({ stalls, onDone }: { stalls: Stall[]; onDone: () => void }) {
 
 function Manage({ s, onDone }: { s: Stall; onDone: () => void }) {
   const { meta, pending } = useKasse()
-  const [ask, setAsk] = useState<'code' | 'out' | null>(null), [busy, setBusy] = useState(false)
+  const [ask, setAsk] = useState<'code' | 'out' | 'del' | null>(null), [typed, setTyped] = useState(''), [busy, setBusy] = useState(false)
   const run = (p: Promise<unknown>, ok: string, then?: () => void) => { setBusy(true); p.then(() => { toast(ok); setAsk(null); then?.() }, bad).finally(() => setBusy(false)) }
   const here = meta?.standId === s.id
+  const save = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([stallBackup(s)], { type: 'application/json' })); a.download = `kasse-sicherung-${s.code}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000) }
   const open = () => {
     if (here) { location.hash = 'kasse'; return }
     if (meta && !meta.demo && (pending > 0 || !meta.registered)) return bad(new Error('Auf diesem Gerät warten noch Verkäufe auf den Abgleich. Geh kurz online und versuch es dann noch mal.'))
@@ -146,8 +161,13 @@ function Manage({ s, onDone }: { s: Stall; onDone: () => void }) {
     <div className="codebox"><strong>{s.code}</strong><button className="btn" onClick={() => copy(s.code, 'Code')}><Copy size={18} />Kopieren</button></div>
     <button className="btn main" disabled={busy} onClick={open}><Store size={18} />Auf diesem Gerät öffnen</button>
     {ask === 'code' ? <div className="balance"><p>Alle Geräte dieses Standes brauchen dann den neuen Code.</p><div className="actions"><button className="btn" onClick={() => setAsk(null)}>Abbrechen</button><button className="btn main" disabled={busy} onClick={() => run(renewStallCode(s.id), 'Neuer Code ist aktiv')}>Neuen Code machen</button></div></div>
+      : ask === 'del' ? <form className="balance owe" onSubmit={e => { e.preventDefault(); run(deleteStall(s.id), `${s.name} ist gelöscht`, onDone) }}>
+        <p><b>{s.name} ({s.code}) endgültig löschen?</b> {num(s.model.valid.length)} Verkäufe, {num(s.model.items.length)} Artikel und {num(s.model.people.length)} Konten sind dann weg. Das lässt sich nicht rückgängig machen.</p>
+        <button type="button" className="btn" onClick={save}><Download size={18} />Vorher Sicherung speichern</button>
+        <Field label={`Zum Löschen den Code ${s.code} eintippen`}><input className="code" value={typed} onChange={e => setTyped(cleanCode(e.target.value))} autoComplete="off" autoCapitalize="characters" /></Field>
+        <div className="actions"><button type="button" className="btn" onClick={() => setAsk(null)}>Abbrechen</button><button className="btn danger" disabled={busy || typed !== s.code}>Endgültig löschen</button></div></form>
       : ask === 'out' ? <div className="balance"><p>Der Stand läuft normal weiter, du siehst ihn hier nur nicht mehr. Schreib dir vorher den Code auf, damit du ihn wieder dazuholen kannst.</p><div className="actions"><button className="btn" onClick={() => setAsk(null)}>Abbrechen</button><button className="btn danger" disabled={busy} onClick={() => run(removeStall(s.id), 'Aus der Zentrale entfernt', onDone)}>Entfernen</button></div></div>
-      : <div className="actions"><button className="btn quiet" onClick={() => setAsk('code')}><KeyRound size={18} />Neuer Code</button><button className="btn danger" onClick={() => setAsk('out')}><Unlink size={18} />Aus Zentrale entfernen</button></div>}
+      : <div className="actions"><button className="btn quiet" onClick={() => setAsk('code')}><KeyRound size={18} />Neuer Code</button><button className="btn danger" onClick={() => setAsk('out')}><Unlink size={18} />Aus Zentrale entfernen</button><button className="btn danger" onClick={() => { setTyped(''); setAsk('del') }}><Trash2 size={18} />Stand löschen</button></div>}
   </>
 }
 

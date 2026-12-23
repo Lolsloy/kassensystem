@@ -393,3 +393,4 @@ th:first-child, td:first-child { text-align: left; }
 .start-admin { width: 100%; }
 .icon-grid .del { position: relative; } .icon-grid .del svg { position: absolute; top: 2px; right: 2px; padding: 2px; border-radius: 50%; background: #c62f4b; color: #fff; }
 .look, .drop, .to-icon { min-width: 0; } .to-icon .seg { min-width: 0; } .to-icon .seg button { padding-inline: 8px; min-width: 0; }
+.askdel { margin-top: 8px; align-items: center; } .personq { max-width: 220px; }

@@ -152,6 +152,8 @@ export function heat(m: Model) {
 export const keyDay = (k: string) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d).getTime() }
 export const dayKey = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 /** Wie viele Tage ist der Stand noch offen, heute mitgezählt? null = ohne Ende. */
+/** Länger als 5 Tage steht kein Stand. */
+export const MAX_DAYS = 5
 export function openDays(s: { from?: string; until?: string }, now = Date.now()) {
   if (!s.until) return null
   const start = Math.max(dayStart(now), s.from ? keyDay(s.from) : 0)
@@ -160,7 +162,7 @@ export function openDays(s: { from?: string; until?: string }, now = Date.now())
 /** Für so viele Tage wird eingekauft: bei absehbarem Ende genau bis dahin. */
 export function planDays(m: Model, now = Date.now()) {
   const left = openDays(m.settings, now)
-  return left === null ? m.settings.horizon : left <= 14 ? left : Math.min(left, m.settings.horizon)
+  return Math.min(MAX_DAYS, left ?? m.settings.horizon)
 }
 
 export interface Buy { f: Forecast; gain: number; top: boolean; no: string }

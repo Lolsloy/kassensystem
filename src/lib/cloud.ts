@@ -11,6 +11,7 @@ export interface Cloud {
   hqPull(hq: string, stand: string, since: number): Promise<Page>
   hqNewCode(hq: string, stand: string, next: string): Promise<void>
   hqRemove(hq: string, stand: string): Promise<void>
+  hqDelete(hq: string, stand: string): Promise<void>
   hqChangeCode(old: string, next: string): Promise<void>
 }
 /** Ruft die Funktionen aus supabase/setup.sql auf. */
@@ -33,6 +34,7 @@ export function makeCloud(url: string, key: string): Cloud | null {
     hqPull: (p_code, p_stand, p_since) => rpc('kasse_hq_pull', { p_code, p_stand, p_since }),
     hqNewCode: (p_code, p_stand, p_new) => rpc('kasse_hq_new_code', { p_code, p_stand, p_new }),
     hqRemove: (p_code, p_stand) => rpc('kasse_hq_remove', { p_code, p_stand }),
+    hqDelete: (p_code, p_stand) => rpc('kasse_hq_delete_stand', { p_code, p_stand }),
     hqChangeCode: (p_old, p_new) => rpc('kasse_hq_change_code', { p_old, p_new }),
   }
 }

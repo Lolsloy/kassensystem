@@ -9,16 +9,17 @@ import { Count, Pic, Seg } from './base'
 
 export const WD = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag']
 export const PAY = { cash: 'Bar', card: 'Karte', tab: 'Auf Konto' }
-export interface Range { span: 1 | 7 | 30; day: number; from: number; to: number; isToday: boolean; word: string }
+export interface Range { span: 1 | 5; day: number; from: number; to: number; isToday: boolean; word: string }
 
+const short = { day: 'numeric', month: 'numeric' } as const
 export function useRange() {
   const today = dayStart(Date.now())
-  const [span, setSpan] = useState<1 | 7 | 30>(1), [day, setDay] = useState(today)
-  const to = addDays(span === 1 ? day : today, 1), isToday = span === 1 && day === today
+  const [span, setSpan] = useState<1 | 5>(1), [day, setDay] = useState(today)
+  const to = addDays(day, 1), isToday = span === 1 && day === today
   const range: Range = { span, day, to, from: addDays(to, -span), isToday, word: span === 1 ? (isToday ? 'heute' : 'an diesem Tag') : `in ${span} Tagen` }
   const bar = <>
-    <Seg label="Zeitraum" value={span} onChange={s => { setSpan(s); setDay(today) }} options={[[1, 'Tag'], [7, '7 Tage'], [30, '30 Tage']]} />
-    {span === 1 && <div className="daynav"><button className="round" aria-label="Tag zurück" onClick={() => setDay(addDays(day, -1))}><ChevronLeft size={20} /></button><b>{isToday ? 'Heute' : date(day)}</b><button className="round" aria-label="Tag vor" disabled={isToday} onClick={() => setDay(addDays(day, 1))}><ChevronRight size={20} /></button></div>}
+    <Seg label="Zeitraum" value={span} onChange={setSpan} options={[[1, 'Tag'], [5, '5 Tage']]} />
+    {<div className="daynav"><button className="round" aria-label={span === 1 ? 'Tag zurück' : '5 Tage zurück'} onClick={() => setDay(addDays(day, -span))}><ChevronLeft size={20} /></button><b>{isToday ? 'Heute' : span === 1 ? date(day) : `${date(range.from, short)} bis ${date(day, short)}`}</b><button className="round" aria-label={span === 1 ? 'Tag vor' : '5 Tage vor'} disabled={day === today} onClick={() => setDay(Math.min(today, addDays(day, span)))}><ChevronRight size={20} /></button></div>}
   </>
   return [range, bar] as const
 }

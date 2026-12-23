@@ -178,6 +178,13 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     expect((await a.hqList(H)).find(s => s.stand === s4)?.code).toBe('LLLLL-LLLLL')
     await a.hqRemove(H, s3); await a.pull('KKKKK-KKKKK', 0)
     expect((await a.hqList(H)).map(s => s.stand)).not.toContain(s3)
+    // Löschen: nur die eigene Zentrale, danach ist alles weg und andere Stände bleiben
+    await expect(a.hqDelete(X, s4)).rejects.toThrow('not_yours')
+    await a.push('LLLLL-LLLLL', [mk('person', { name: 'Max' })])
+    await a.hqDelete(H, s4)
+    await expect(a.pull('LLLLL-LLLLL', 0)).rejects.toThrow('bad_code')
+    expect((await own(`select count(*)::int as n from public.kasse_rows where stand_id = '${s4}'`)).rows[0].n).toBe(0)
+    expect((await a.pull('FFFFF-FFFFF', 0)).rows.length).toBe(2)
     await a.hqChangeCode(H, 'JJJJJ-JJJJJ-JJJJJ')
     await expect(a.hqList(H)).rejects.toThrow('bad_hq')
     await expect(c.db.query('select * from public.kasse_hq_stands')).rejects.toThrow('permission denied')

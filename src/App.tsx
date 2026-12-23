@@ -48,7 +48,7 @@ export function App() {
           <motion.main key={id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.14 }}>
             {meta.demo && <a className="banner" href="#stand">Beispiel-Stand mit erfundenen Daten. Eigenen Stand eröffnen</a>}
             {sync === 'offline' && <p className="banner off" role="status">Kein Internet. Du kannst weiter verkaufen{pending ? `, ${pending} ${pending === 1 ? 'Eintrag wartet' : 'Einträge warten'}` : ''}. Andere Geräte sehen es, sobald du wieder online bist.</p>}
-            {sync === 'locked' && id !== 'stand' && <a className="banner bad" href="#stand">Der Stand-Code wurde geändert. Neuen Code eingeben, damit der Abgleich weiterläuft</a>}
+            {sync === 'locked' && id !== 'stand' && <a className="banner bad" href="#stand">Der Stand-Code gilt nicht mehr: Er wurde geändert oder der Stand gelöscht. Frag deinen Admin</a>}
             <Page />
           </motion.main>
         </AnimatePresence>

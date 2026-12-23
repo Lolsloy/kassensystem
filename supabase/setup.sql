@@ -213,3 +213,14 @@ language sql security definer set search_path = '' as $$
   on conflict (stand_id) do nothing
 $$;
 revoke execute on function public.kasse_hq_attach(uuid, text) from public, anon, authenticated;
+
+-- Admin löscht einen Stand endgültig, samt Verkäufen, Artikeln und Konten.
+create or replace function public.kasse_hq_delete_stand(p_code text, p_stand uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v uuid := public.kasse_hq_id(p_code);
+begin
+  if not exists (select 1 from public.kasse_hq_stands where hq_id = v and stand_id = p_stand) then raise exception 'not_yours'; end if;
+  delete from public.kasse_stands where id = p_stand;
+end $$;
+revoke execute on function public.kasse_hq_delete_stand(text, uuid) from public, anon, authenticated;
+grant execute on function public.kasse_hq_delete_stand(text, uuid) to anon, authenticated;

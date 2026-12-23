@@ -20,7 +20,7 @@ export function Einkauf() {
   const { model: m } = useKasse()
   const plan = planDays(m), left = openDays(m.settings), [pick, setPick] = useState<number | null>(null), [stock, setStock] = useState<With<Item> | null>(null)
   const h = pick ?? plan, s = shopping(m, h)
-  const options = [...new Set([1, 2, 3, 4, 5, 7, 14, plan, ...(left ? [left] : [])])].filter(n => n > 0 && (left === null || n <= left)).sort((a, b) => a - b)
+  const options = [...new Set([1, 2, 3, 4, 5])].filter(n => n > 0 && (left === null || n <= left)).sort((a, b) => a - b)
   const list = (title: string, items: Buy[]) => items.length > 0 && <section className="card"><h2>{title}</h2><ul className="rows">{items.map((b, n) => <Line key={b.f.item.id} b={b} n={n} onStock={() => setStock(b.f.item)} />)}</ul></section>
   return <div className="page narrow">
     <div className="bar"><h1>Einkaufsliste</h1>{(s.out.length > 0 || s.soon.length > 0) && <button className="btn" onClick={() => copyText(shoppingText(m, h), 'Einkaufsliste kopiert')}><ClipboardCopy size={18} />Kopieren</button>}</div>
