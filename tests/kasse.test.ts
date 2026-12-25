@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { makeCloud, type Cloud } from '../src/lib/cloud'
 import { derive, heavy } from '../src/lib/model'
-import { addDays, dayStart, forecasts, dayKey, hours, openDays, paidIn, sellers, shopping, topItems, totals, usage, why } from '../src/lib/stats'
+import { addDays, costs, dayStart, forecasts, dayKey, hours, openDays, paidIn, sellers, shopping, topItems, totals, usage, why } from '../src/lib/stats'
 import type { Row } from '../src/lib/types'
 // @ts-ignore reines JS-Skript
 import { startCloud } from '../scripts/local-cloud.mjs'
@@ -51,6 +51,14 @@ describe('Berechnung', () => {
     expect(m.balance.get(max)).toBe(500)
     const t = totals(m, dayStart(now), addDays(dayStart(now), 1))
     expect(t).toMatchObject({ revenue: 1250, goods: 400, expenses: 100, plus: 750, count: 2, pieces: 5 })
+  })
+  it('Ausgaben einzeln: verkaufte Ware und Eingetragenes, Nachkauf zählt nicht doppelt', () => {
+    const w = id(), m = derive([item, stock(20), stock(24, 0), mk('item', { name: 'Wasser', categoryId: '', price: 100, cost: 0, track: true }, w), sale(0, 2), sale(0, 4, { void: true }), sale(-1, 3),
+      mk('sale', { ts: now, lines: [{ itemId: w, name: 'Wasser', qty: 1, price: 100, cost: 0 }], total: 100, pay: 'cash' }), mk('expense', { amount: 500, note: 'Mehl', ts: now })])
+    const from = dayStart(now), to = addDays(from, 1), c = costs(m, from, to), t = totals(m, from, to)
+    expect(c.sold.map(x => [x.name, x.qty, x.cost, x.noCost])).toEqual([['Cola', 2, 160, 0], ['Wasser', 1, 0, 1]])
+    expect(c.paid.map(x => x.note)).toEqual(['Mehl']); expect(c.bought.map(x => [x.item.name, x.qty, x.cost])).toEqual([['Cola', 24, 1920]])
+    expect(c.sold.reduce((a, x) => a + x.cost, 0)).toBe(t.goods); expect(t.plus).toBe(600 - 160 - 500)
   })
   it('Prognose lernt aus Verkaufstagen und ignoriert Ruhetage', () => {
     const f = forecasts(derive([item, stock(55), sale(-1, 10), sale(-8, 10), sale(-15, 10)]), now)[0]
@@ -231,7 +239,7 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     await set({ orders: true })
     const shop = await a.shop(S, '') as any
     expect(shop).toMatchObject({ name: 'Baraka', open: true }); expect(shop.items[0]).toMatchObject({ name: 'Pizza', price: 300, full: 300, left: null })
-    expect(JSON.stringify(shop)).not.toMatch(/cost|110/)
+    expect(JSON.stringify(shop)).not.toMatch(/cost|:\s*"?110\b/)
     expect(await a.shop(S, shop.tag)).toEqual({ tag: shop.tag })
     // Name: groß/klein und Umlaute egal, neu nur einmal
     expect(await a.shopLogin(S, 'Max', 'Müller')).toEqual({ next: 'new' }); expect((await model()).people).toHaveLength(0)

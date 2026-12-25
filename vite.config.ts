@@ -8,7 +8,8 @@ export default defineConfig({
   plugins: [
     react(),
     // Damit offene Geräte merken, dass es eine neue Version gibt. Kommt nicht in den Offline-Speicher.
-    { name: 'version', generateBundle() { this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ v: news[0].v }) }) } },
+    // version.json lesen die Kunden (und Kassen bis Version 9), kasse.json die Kassen.
+    { name: 'version', generateBundle() { for (const [fileName, v] of [['version.json', news.find(n => !n.intern)!.v], ['kasse.json', news[0].v]] as const) this.emitFile({ type: 'asset', fileName, source: JSON.stringify({ v }) }) } },
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg'],

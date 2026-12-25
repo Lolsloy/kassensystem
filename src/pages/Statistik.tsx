@@ -1,10 +1,10 @@
-import { Download, Plus, Trash2 } from 'lucide-react'
+import { Download } from 'lucide-react'
 import { useState } from 'react'
 import { date, money, parseMoney, time } from '../lib/format'
 import { forecasts } from '../lib/stats'
 import { add, patch, remove, useKasse } from '../lib/store'
 import { Empty, Field, Modal, Pic, toast } from '../ui/base'
-import { Heatmap, Hero, Paid, PAY, Sellers, TopList, UsageBlock, useRange, Verlauf, Why } from '../ui/StatBlocks'
+import { Costs, Heatmap, Hero, Paid, PAY, Sellers, TopList, UsageBlock, useRange, Verlauf, Why } from '../ui/StatBlocks'
 import { lasts } from './Artikel'
 
 
@@ -13,7 +13,7 @@ export function Statistik() {
   const [r, rangeBar] = useRange(), { span, day, from, to, isToday, word } = r
   const [exp, setExp] = useState(false), [more, setMore] = useState(10)
   const urgent = forecasts(m).filter(f => ['leer', 'knapp', 'bald'].includes(f.level)).slice(0, 5)
-  const sales = m.sales.filter(s => s.ts >= from && s.ts < to), costs = m.expenses.filter(e => e.ts >= from && e.ts < to)
+  const sales = m.sales.filter(s => s.ts >= from && s.ts < to)
   const csv = () => {
     const q = (s: string) => `"${(/^[=+\-@\t]/.test(s) ? "'" + s : s).replace(/"/g, '""')}"`, n = (c: number) => (c / 100).toFixed(2).replace('.', ',')
     const lines = ['Datum;Uhrzeit;Artikel;Menge;Einzelpreis;Rabatt;Summe;Einkaufspreis;Bezahlt mit;Person;Verkauft von;Storno',
@@ -38,9 +38,7 @@ export function Statistik() {
         <UsageBlock m={m} r={r} />
         <Sellers m={m} r={r} />
         <Heatmap m={m} />
-        <section className="card"><div className="card-head"><h2>Ausgaben</h2><button className="btn" onClick={() => setExp(true)}><Plus size={18} />Neu</button></div>
-          {costs.length ? <ul className="rows">{costs.map(e => <li key={e.id}><div className="grow"><b>{e.note}</b><small>{date(e.ts)}</small></div><strong>{money(e.amount)}</strong><button className="round" aria-label={`${e.note} löschen`} onClick={() => { remove(e.id); toast('Ausgabe gelöscht', { undo: () => patch('expense', e.id, {}) }) }}><Trash2 size={16} /></button></li>)}</ul> : <p className="muted">Standgebühr, Strom, Servietten: trag es ein, dann stimmt dein Plus. Ware nicht, die zählt schon über den Einkaufspreis.</p>}
-        </section>
+        <Costs m={m} r={r} onNew={() => setExp(true)} onDelete={e => { remove(e.id); toast('Ausgabe gelöscht', { undo: () => patch('expense', e.id, {}) }) }} />
         <section className="card full"><div className="card-head"><h2>Verkäufe</h2><button className="btn" onClick={csv} disabled={!sales.length}><Download size={18} />Für Excel</button></div>
           {sales.length ? <ul className="rows log">{sales.slice(0, more).map(s => <li key={s.id} className={s.void ? 'void' : ''}><div className="grow"><b>{s.lines.map(l => `${l.qty}× ${l.name}`).join(', ')}</b><small>{span > 1 && date(s.ts) + ', '}{time(s.ts)}, {PAY[s.pay]}{s.personId ? ` bei ${m.people.find(p => p.id === s.personId)?.name ?? 'gelöschter Person'}` : ''}{s.seller ? `, von ${s.seller}` : ''}{(o => (o ? `, ${money(o)} Rabatt` : ''))(s.lines.reduce((a, l) => a + (l.off ?? 0), 0))}{s.void ? ', storniert' : ''}</small></div><strong>{money(s.total)}</strong>
             <button className="link" onClick={() => { patch('sale', s.id, { void: !s.void }); toast(s.void ? 'Verkauf zählt wieder' : 'Verkauf storniert, Bestand ist zurück', { undo: () => patch('sale', s.id, { void: !!s.void }) }) }}>{s.void ? 'Zurückholen' : 'Storno'}</button></li>)}</ul> : <p className="muted">Keine Verkäufe {word}.</p>}

@@ -6,9 +6,11 @@ import { Modal, Pic } from './base'
 
 // Neue Version veröffentlichen: in src/news.json oben einen Eintrag mit höherem v einfügen.
 // Alle offenen Geräte zeigen dann das Update-Fenster und danach die Neuigkeiten.
+// Ändert sich für Kunden nichts, bekommt der Eintrag "intern": true. Kunden sehen dann kein Update-Fenster.
 export const VERSION = NEWS[0].v
+const GUEST = NEWS.find(n => !n.intern)!.v
 const SEEN = 'kasse-version'
-const latest = () => fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => Number(j?.v) || 0, () => 0)
+const latest = (file: string) => fetch(`${file}?t=${Date.now()}`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(j => Number(j?.v) || 0, () => 0)
 
 /** Holt die neue Version. Verkäufe und Einstellungen liegen woanders (IndexedDB) und bleiben unberührt. */
 async function install() {
@@ -41,7 +43,7 @@ export function Update({ guest = false }: { guest?: boolean }) {
   useEffect(() => {
     let newer = false
     const show = () => { if (newer && !document.querySelector('dialog[open]:not(.update)')) setMust(true) } // nicht mitten beim Kassieren
-    const look = async () => { if (document.hidden || newer) return; newer = await latest() > VERSION; if (!newer) return; show() }
+    const look = async () => { if (document.hidden || newer) return; newer = guest ? await latest('version.json') > GUEST : await latest('kasse.json') > VERSION; if (!newer) return; show() }
     look()
     const a = setInterval(look, 60000), b = setInterval(show, 1000)
     document.addEventListener('visibilitychange', look)

@@ -1,5 +1,14 @@
 [
   {
+    "v": 10,
+    "intern": true,
+    "date": "2026-12-25",
+    "items": [
+      { "icon": "money-with-wings", "title": "Ausgaben ganz genau", "text": "In der Statistik siehst du bei „Ausgaben“ genau, wofür: verkaufte Ware mit ihrem Einkaufspreis und was du neu gekauft hast. Dein Plus bleibt gleich, denn die Ware war dort schon abgezogen." },
+      { "icon": "shopping-bags", "title": "Rückgeld bei der Abholung", "text": "Tippe bei einer Bestellung auf „Hat bezahlt“ und wähle, was dir der Kunde gibt. Den Rest kannst du als Guthaben auf sein Konto schreiben." }
+    ]
+  },
+  {
     "v": 9,
     "date": "2026-12-23",
     "items": [

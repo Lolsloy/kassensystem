@@ -12,7 +12,7 @@ import { heavy } from '../lib/model'
 import { topItems, totals, shopping } from '../lib/stats'
 import { joinStand, useKasse } from '../lib/store'
 import { Empty, Field, Modal, Pic, Seg, toast } from '../ui/base'
-import { Bar, Heatmap, Hero, Hours, Paid, Sellers, TopList, UsageBlock, useRange, Verlauf, Why, type Range } from '../ui/StatBlocks'
+import { Bar, Costs, Heatmap, Hero, Hours, Paid, Sellers, TopList, UsageBlock, useRange, Verlauf, Why, type Range } from '../ui/StatBlocks'
 import { useNow } from '../ui/Offers'
 import { PinReset } from '../ui/PinReset'
 import { Facts, History } from '../ui/History'
@@ -79,6 +79,7 @@ function Board({ stalls, code, error }: { stalls: Stall[]; code: string; error: 
         <Stocks stalls={shown} />
         <Hours m={m} r={r} stalls={shown} />
         <Matrix stalls={shown} r={r} />
+        <Costs m={m} r={r} />
         <UsageBlock m={m} r={r} />
         <TopList m={m} r={r} />
         <Paid m={m} r={r} />

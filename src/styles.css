@@ -242,6 +242,8 @@ input::placeholder { color: var(--ink2); opacity: .75; }
 .hero dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 12px 20px; flex: 1 1 100%; border-top: 1px solid #ffffff26; padding-top: 16px; }
 .hero dt { font-size: 13px; opacity: .8; }
 .hero dd { font: 650 19px/1.3 var(--display); font-variant-numeric: tabular-nums; }
+.costs .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 18px 36px; } .costs .cols > section { display: grid; gap: 10px; align-content: start; }
+.hero dl small { color: inherit; opacity: .8; font-size: 12.5px; }
 .ring { position: relative; width: 116px; height: 116px; display: grid; place-content: center; text-align: center; line-height: 1.15; }
 .ring svg { position: absolute; inset: 0; rotate: -90deg; }
 .ring circle { fill: none; stroke: #ffffff24; stroke-width: 9; }

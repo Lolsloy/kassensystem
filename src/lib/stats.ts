@@ -40,17 +40,33 @@ export function perHour(m: Model, day: number): Bucket[] {
   })
 }
 
-export interface Top { itemId: string; name: string; qty: number; revenue: number; plus: number }
+export interface Top { itemId: string; name: string; qty: number; revenue: number; plus: number; cost: number /* Einkaufspreis zusammen */; noCost: number /* Stück ohne Einkaufspreis */ }
 export function topItems(m: Model, from: number, to: number): Top[] {
   const map = new Map<string, Top>()
   for (const s of m.valid) if (s.ts >= from && s.ts < to) for (const l of s.lines) {
     const key = l.itemId || 'frei'
-    const t = map.get(key) ?? { itemId: l.itemId, name: m.itemById.get(l.itemId)?.name ?? l.name, qty: 0, revenue: 0, plus: 0 }
+    const t = map.get(key) ?? { itemId: l.itemId, name: m.itemById.get(l.itemId)?.name ?? l.name, qty: 0, revenue: 0, plus: 0, cost: 0, noCost: 0 }
     const sum = l.qty * l.price - (l.off ?? 0)
-    t.qty += l.qty; t.revenue += sum; t.plus += sum - l.qty * l.cost
+    t.qty += l.qty; t.revenue += sum; t.plus += sum - l.qty * l.cost; t.cost += l.qty * l.cost; if (!l.cost) t.noCost += l.qty
     map.set(key, t)
   }
   return [...map.values()].sort((a, b) => b.qty - a.qty || b.revenue - a.revenue)
+}
+
+/** Wofür ging Geld weg? sold und paid ergeben zusammen die Ausgaben. bought ist nachgekaufte Ware:
+ *  nur zur Info, denn sie zählt erst beim Verkaufen, sonst wäre sie doppelt abgezogen. Zutaten stehen mit ihrem Betrag in paid. */
+export function costs(m: Model, from: number, to: number) {
+  const buys = new Map<string, { item: With<Item>; qty: number; ts: number }>()
+  for (const x of m.moves) if (x.reason === 'buy' && x.ts >= from && x.ts < to) {
+    const item = m.itemById.get(x.itemId); if (!item || item.categoryId === ZUTATEN) continue
+    const b = buys.get(x.itemId) ?? { item, qty: 0, ts: x.ts }
+    b.qty += x.qty; b.ts = Math.max(b.ts, x.ts); buys.set(x.itemId, b)
+  }
+  return {
+    sold: topItems(m, from, to).filter(t => t.itemId && t.qty).sort((a, b) => b.cost - a.cost || b.qty - a.qty),
+    paid: m.expenses.filter(e => e.ts >= from && e.ts < to),
+    bought: [...buys.values()].filter(b => b.qty > 0).map(b => ({ ...b, cost: Math.round(b.qty * b.item.cost) })).sort((a, b) => b.ts - a.ts),
+  }
 }
 
 export type Level = 'leer' | 'knapp' | 'bald' | 'gut' | 'neu'

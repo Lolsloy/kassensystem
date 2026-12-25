@@ -1,9 +1,10 @@
 import { motion } from 'motion/react'
-import { ChevronLeft, ChevronRight, Download } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { date, money, num, time } from '../lib/format'
 import type { Model } from '../lib/model'
-import { addDays, DAY, dayKey, dayStart, keyDay, usage, habits, heat, hours, paidIn, perDay, perHour, sellers, topItems, totals, why } from '../lib/stats'
+import type { Expense, With } from '../lib/types'
+import { addDays, costs, DAY, dayKey, dayStart, keyDay, usage, habits, heat, hours, paidIn, perDay, perHour, sellers, topItems, totals, why } from '../lib/stats'
 import { Columns, HourLine } from './Chart'
 import { Count, Modal, Pic, Seg } from './base'
 
@@ -36,12 +37,11 @@ export function Hero({ m, r }: P) {
   return (
     <section className="hero">
       <div><span>{span === 1 ? (isToday ? 'Plus heute' : 'Plus an diesem Tag') : `Plus ${r.word}`}</span><strong className={t.plus < 0 ? 'neg' : ''}><Count value={t.plus} format={money} /></strong>
-        <p>{diff !== null ? `${diff >= 0 ? '▲' : '▼'} ${Math.abs(diff)} % ${span === 1 ? 'gegenüber deinem Schnitt' : `gegenüber den ${span} Tagen davor`}` : isToday && base > 0 ? `Dein Schnitt liegt bei ${money(base)} pro Verkaufstag` : 'Umsatz minus Einkauf und Ausgaben'}</p></div>
+        <p>{diff !== null ? `${diff >= 0 ? '▲' : '▼'} ${Math.abs(diff)} % ${span === 1 ? 'gegenüber deinem Schnitt' : `gegenüber den ${span} Tagen davor`}` : isToday && base > 0 ? `Dein Schnitt liegt bei ${money(base)} pro Verkaufstag` : 'Umsatz minus Ausgaben'}</p></div>
       {goal > 0 && span === 1 && <div className="ring" role="img" aria-label={`${Math.round(t.revenue / goal * 100)} Prozent vom Tagesziel`}><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" /><motion.circle className="fg" cx="50" cy="50" r="42" initial={{ pathLength: 0 }} animate={{ pathLength: Math.min(1, t.revenue / goal) }} transition={{ duration: 1, ease: 'easeOut' }} /></svg><b>{Math.round(t.revenue / goal * 100)} %</b><small>Tagesziel</small></div>}
       <dl>
         <div><dt>Umsatz</dt><dd><Count value={t.revenue} format={money} /></dd></div>
-        <div><dt>Wareneinsatz</dt><dd>{t.goods > 0 && '−'}{money(t.goods)}</dd></div>
-        <div><dt>Ausgaben</dt><dd>{t.expenses > 0 && '−'}{money(t.expenses)}</dd></div>
+        <div><dt>Ausgaben</dt><dd>{t.goods + t.expenses > 0 && '−'}{money(t.goods + t.expenses)}</dd>{t.goods + t.expenses > 0 && <small>Verkaufte Ware {money(t.goods)}{t.expenses > 0 && <><br />Neu und Sonstiges {money(t.expenses)}</>}</small>}</div>
         {t.off > 0 && <div><dt>Rabatte gegeben</dt><dd>{money(t.off)}</dd></div>}
         <div><dt>Marge</dt><dd>{t.revenue ? num((t.revenue - t.goods) / t.revenue * 100) + ' %' : '–'}</dd></div>
         <div><dt>Verkäufe</dt><dd>{num(t.count)}</dd></div>
@@ -50,6 +50,25 @@ export function Hero({ m, r }: P) {
       </dl>
     </section>
   )
+}
+/** Alle Ausgaben einzeln, getrennt nach verkaufter Ware und neu Gekauftem. */
+export function Costs({ m, r, onNew, onDelete }: P & { onNew?: () => void; onDelete?: (e: With<Expense>) => void }) {
+  const { sold, paid, bought } = costs(m, r.from, r.to), t = totals(m, r.from, r.to), [all, setAll] = useState(false)
+  const shown = all ? sold : sold.slice(0, 6), missing = sold.filter(x => x.noCost)
+  return <section className="card full costs"><div className="card-head"><h2>Ausgaben</h2><strong>{money(t.goods + t.expenses)}</strong>{onNew && <button className="btn" onClick={onNew}><Plus size={18} />Neu</button>}</div>
+    <div className="cols">
+      <section><div className="card-head"><h3>Verkaufte Ware</h3><strong>{money(t.goods)}</strong></div>
+        {sold.length ? <ul className="rows">{shown.map(x => <li key={x.itemId}><Pic look={m.itemById.get(x.itemId)} name={x.name} size={34} /><div className="grow"><b>{x.name}</b><small>{num(x.qty)} verkauft{x.cost > 0 && `, Einkauf je ${money(x.cost / (x.qty - x.noCost))}`}</small></div>{x.cost > 0 ? <strong>{money(x.cost)}</strong> : <small>Preis fehlt</small>}</li>)}</ul> : <p className="muted">Nichts verkauft {r.word}.</p>}
+        {sold.length > 6 && <button className="link" onClick={() => setAll(!all)}>{all ? 'Weniger anzeigen' : `Alle ${sold.length} anzeigen`}</button>}
+        {missing.length > 0 && <p className="muted small">Bei {missing.length === 1 ? missing[0].name : `${missing.length} Artikeln`} fehlte beim Verkauf der Einkaufspreis, das zählt hier mit 0 €. Trag ihn unter „Artikel“ ein, er gilt dann für neue Verkäufe.</p>}
+      </section>
+      <section><div className="card-head"><h3>Neu gekauft und Sonstiges</h3><strong>{money(t.expenses)}</strong></div>
+        {paid.length ? <ul className="rows">{paid.map(e => <li key={e.id}><div className="grow"><b>{e.note}</b><small>{date(e.ts)}, {time(e.ts)}</small></div><strong>{money(e.amount)}</strong>{onDelete && <button className="round" aria-label={`${e.note} löschen`} onClick={() => onDelete(e)}><Trash2 size={16} /></button>}</li>)}</ul> : <p className="muted">Nichts eingetragen. Hierher gehören Zutaten, Servietten, Strom oder Standgebühr.</p>}
+        {bought.length > 0 && <><h3>Ins Lager gekauft</h3><p className="muted small">Nur zur Info. Diese Ware zählt erst beim Verkaufen als Ausgabe, sonst wäre sie doppelt abgezogen.</p>
+          <ul className="rows">{bought.map(b => <li key={b.item.id}><Pic look={b.item} name={b.item.name} size={34} /><div className="grow"><b>{b.item.name}</b><small>{num(b.qty)} Stück, {date(b.ts)}</small></div>{b.cost > 0 ? <span>ca. {money(b.cost)}</span> : <small>Preis fehlt</small>}</li>)}</ul></>}
+      </section>
+    </div>
+  </section>
 }
 export function Verlauf({ m, r }: P) {
   const { span, day, from, to, word } = r, chart = span === 1 ? perHour(m, day) : perDay(m, from, to)
@@ -105,10 +124,10 @@ export function Sellers({ m, r }: P) {
 export function verdict(m: Model, r: Range) {
   const w = why(m, r), { cur } = w, gross = cur.revenue - cur.goods
   if (!cur.count && !cur.expenses) return { w, text: `Keine Verkäufe ${r.word}.` }
-  if (cur.plus < 0) return { w, text: gross < 0 ? 'Minus, weil Ware unter dem Einkaufspreis verkauft wurde.' : `Minus, weil die Ausgaben (${money(cur.expenses)}) höher waren als der Gewinn an der Ware (${money(gross)}).` }
+  if (cur.plus < 0) return { w, text: gross < 0 ? 'Minus, weil Ware unter dem Einkaufspreis verkauft wurde.' : `Minus, weil die sonstigen Ausgaben (${money(cur.expenses)}) höher waren als der Gewinn an der Ware (${money(gross)}).` }
   if (!w.hasBase) return { w, text: `${money(cur.plus)} Plus. Vergleichen kann ich, sobald es einen Zeitraum davor gibt.` }
   if (Math.abs(w.diff) < Math.max(100, Math.abs(w.base.plus) * 0.03)) return { w, text: 'Ungefähr so viel Plus wie sonst.' }
-  const main = [...w.parts.map(p => ({ n: p.name, a: p.amount })), { n: 'die Ausgaben', a: w.costs }].sort((a, b) => (w.diff > 0 ? b.a - a.a : a.a - b.a))[0]
+  const main = [...w.parts.map(p => ({ n: p.name, a: p.amount })), { n: 'die sonstigen Ausgaben', a: w.costs }].sort((a, b) => (w.diff > 0 ? b.a - a.a : a.a - b.a))[0]
   return { w, text: `${money(Math.abs(w.diff))} ${w.diff > 0 ? 'mehr' : 'weniger'} Plus als sonst, vor allem durch ${main.n}.` }
 }
 export function Why({ m, r, stalls }: P & { stalls?: { id: string; name: string; model: Model }[] }) {
@@ -116,7 +135,7 @@ export function Why({ m, r, stalls }: P & { stalls?: { id: string; name: string;
   const list = [...w.parts.map(p => {
     const d = p.qty - p.was, gone = p.id && m.itemById.get(p.id)?.track && (m.stock.get(p.id) ?? 1) <= 0
     return { k: p.id || 'frei', look: m.itemById.get(p.id), name: p.name, amount: p.amount, text: !w.hasBase ? `${num(p.qty)} verkauft` : Math.abs(d) < 0.05 ? 'andere Preise als sonst' : `${n(Math.abs(d))} ${d > 0 ? 'mehr' : 'weniger'} verkauft als sonst${d < 0 && gone ? ', ist ausverkauft' : ''}` }
-  }), { k: 'ausgaben', look: { icon: 'money-with-wings' }, name: 'Ausgaben', amount: w.costs, text: w.hasBase ? `${money(w.cur.expenses)} statt sonst ${money(w.base.expenses)}` : 'Standgebühr und Ähnliches' }]
+  }), { k: 'ausgaben', look: { icon: 'money-with-wings' }, name: 'Sonstige Ausgaben', amount: w.costs, text: w.hasBase ? `${money(w.cur.expenses)} statt sonst ${money(w.base.expenses)}` : 'Standgebühr und Ähnliches' }]
     .filter(x => Math.abs(x.amount) >= 50).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)).slice(0, 6)
   const per = (rev: number, c: number) => (c ? rev / c : 0)
   return <section className="card span2 why"><h2>Woran lag es?</h2><p className="lead">{text}</p>
