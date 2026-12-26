@@ -10,10 +10,12 @@ import { lasts } from './Artikel'
 
 export function Statistik() {
   const { model: m } = useKasse()
-  const [r, rangeBar] = useRange(), { span, day, from, to, isToday, word } = r
+  const [r, rangeBar] = useRange(), { span, day, from, to, isToday, timed, word } = r
   const [exp, setExp] = useState(false), [more, setMore] = useState(10)
   const urgent = forecasts(m).filter(f => ['leer', 'knapp', 'bald'].includes(f.level)).slice(0, 5)
   const sales = m.sales.filter(s => s.ts >= from && s.ts < to)
+  // Mit Uhrzeit-Filter landet eine neue Ausgabe im gezeigten Zeitraum, sonst wäre sie gleich wieder weg
+  const base = isToday || span > 1 ? Date.now() : day + 43200000, expTs = timed && (base < from || base >= to) ? Math.min(Date.now(), from) : base
   const csv = () => {
     const q = (s: string) => `"${(/^[=+\-@\t]/.test(s) ? "'" + s : s).replace(/"/g, '""')}"`, n = (c: number) => (c / 100).toFixed(2).replace('.', ',')
     const lines = ['Datum;Uhrzeit;Artikel;Menge;Einzelpreis;Rabatt;Summe;Einkaufspreis;Bezahlt mit;Person;Verkauft von;Storno',
@@ -45,15 +47,15 @@ export function Statistik() {
           {sales.length > more && <button className="link" onClick={() => setMore(more + 30)}>Mehr anzeigen ({sales.length - more})</button>}
         </section>
       </div>}
-      <Modal open={exp} onClose={() => setExp(false)} title="Neue Ausgabe"><ExpenseForm ts={isToday || span > 1 ? Date.now() : day + 43200000} onDone={() => setExp(false)} /></Modal>
+      <Modal open={exp} onClose={() => setExp(false)} title="Neue Ausgabe"><ExpenseForm ts={expTs} clock={timed} onDone={() => setExp(false)} /></Modal>
     </div>
   )
 }
-function ExpenseForm({ ts, onDone }: { ts: number; onDone: () => void }) {
+function ExpenseForm({ ts, clock, onDone }: { ts: number; clock: boolean; onDone: () => void }) {
   const [v, setV] = useState(''), [note, setNote] = useState('')
   const c = parseMoney(v)
   return <form onSubmit={e => { e.preventDefault(); if (c && c > 0) { add('expense', { amount: c, note: note.trim() || 'Ausgabe', ts }); toast('Ausgabe eingetragen'); onDone() } }}>
     <Field label="Betrag"><input autoFocus inputMode="decimal" value={v} onChange={e => setV(e.target.value)} placeholder="25,00" /></Field>
-    <Field label="Wofür?" hint={`Zählt zum ${date(ts)}`}><input value={note} onChange={e => setNote(e.target.value)} placeholder="z. B. Standgebühr" maxLength={60} /></Field>
+    <Field label="Wofür?" hint={`Zählt zum ${date(ts)}${clock ? `, ${time(ts)} Uhr` : ''}`}><input value={note} onChange={e => setNote(e.target.value)} placeholder="z. B. Standgebühr" maxLength={60} /></Field>
     <button className="btn main" disabled={!c || c <= 0}>Eintragen</button></form>
 }

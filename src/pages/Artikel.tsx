@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { PackagePlus, Pencil, Plus, Search, Tags, Trash2, X } from 'lucide-react'
+import { Eye, EyeOff, PackagePlus, Pencil, Plus, Search, Tags, Trash2, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { search } from '../lib/search'
 import { centsToInput, money, num, parseMoney, same } from '../lib/format'
@@ -45,11 +45,12 @@ export function Artikel() {
         : list.length === 0 ? <Empty icon="label" title="Nichts gefunden"><p>{q ? `Kein Artikel passt zu „${q}“.` : 'In dieser Kategorie ist noch nichts.'}</p></Empty>
         : <ul className="rows card"><AnimatePresence initial={false}>{list.map(i => {
           const f = byId.get(i.id), z = i.categoryId === ZUTATEN, c = z ? ING : m.categories.find(x => x.id === i.categoryId), have = m.stock.get(i.id) ?? 0
-          return <motion.li key={i.id} layout="position" exit={{ opacity: 0, x: -30 }}>
+          return <motion.li key={i.id} layout="position" className={!z && i.hidden ? 'unseen' : ''} exit={{ opacity: 0, x: -30 }}>
             <Pic look={i} name={i.name} size={46} color={c?.color} />
-            <button className="grow plain" onClick={() => setEdit(i)}><b>{i.name}</b><small>{z ? `Zutat${i.cost ? `, ${money(i.cost)} pro ${i.unit}` : ''}` : <>{c?.name ?? 'Ohne Kategorie'}, {money(i.price)}</>}{!z && i.cost ? `, ${money(i.price - i.cost)} Plus pro Stück` : ''}</small></button>
+            <button className="grow plain" onClick={() => setEdit(i)}><b>{i.name}</b>{!z && i.hidden && <small className="unseen-tag">Für Kunden unsichtbar</small>}<small>{z ? `Zutat${i.cost ? `, ${money(i.cost)} pro ${i.unit}` : ''}` : <>{c?.name ?? 'Ohne Kategorie'}, {money(i.price)}</>}{!z && i.cost ? `, ${money(i.price - i.cost)} Plus pro Stück` : ''}</small></button>
             {f && <span className="stockcell"><b className={'lvl ' + f.level}>{num(f.stock)}</b><small className="wide-only">{lasts(f)}</small></span>}
             {z && <span className="stockcell"><b className={'lvl ' + (have > 0 ? 'gut' : 'leer')}>{num(have, 2)} {i.unit}</b></span>}
+            {!z && <button className="round" aria-pressed={!i.hidden} aria-label={`${i.name} für Kunden ${i.hidden ? 'sichtbar' : 'unsichtbar'} machen`} title={i.hidden ? 'Für Kunden unsichtbar. Tippen zum Zeigen.' : 'Für Kunden sichtbar. Tippen zum Verstecken.'} onClick={() => show(i, !!i.hidden)}>{i.hidden ? <EyeOff size={20} /> : <Eye size={20} />}</button>}
             {i.track && <button className="round" aria-label={`Bestand von ${i.name} ändern`} title="Bestand" onClick={() => setStock(i)}><PackagePlus size={20} /></button>}
             <button className="round wide-only" aria-label={`${i.name} bearbeiten`} onClick={() => setEdit(i)}><Pencil size={18} /></button>
           </motion.li>
@@ -66,11 +67,17 @@ export function Artikel() {
   )
 }
 
+/** Nur für Kunden auf der Bestellseite. In der Kasse bleibt der Artikel immer da. */
+function show(i: With<Item>, on: boolean) {
+  patch('item', i.id, { hidden: !on })
+  toast(on ? `${i.name} ist für Kunden wieder sichtbar` : `${i.name} ist für Kunden unsichtbar`, { undo: () => patch('item', i.id, { hidden: on }) })
+}
+
 function ItemForm({ item, cat, onNewCat, onDone }: { item: With<Item> | null; cat: string; onNewCat: () => void; onDone: () => void }) {
   const { model: m } = useKasse()
   const [name, setName] = useState(item?.name ?? ''), [categoryId, setCat] = useState(item?.categoryId ?? (cat || m.categories[0]?.id || ''))
   const [price, setPrice] = useState(item && item.categoryId !== ZUTATEN ? centsToInput(item.price) : ''), [cost, setCost] = useState(item?.cost ? centsToInput(item.cost) : '')
-  const [track, setTrack] = useState(item?.track ?? true), [qty, setQty] = useState('')
+  const [track, setTrack] = useState(item?.track ?? true), [qty, setQty] = useState(''), [seen, setSeen] = useState(!item?.hidden)
   const [look, setLook] = useState<Look>({ icon: item ? item.icon : 'label', image: item?.image, cut: item?.cut }), [tried, setTried] = useState(false)
   const ing = categoryId === ZUTATEN, [unit, setUnit] = useState(item?.unit ?? 'Stück')
   const p = ing ? 0 : parseMoney(price), c = cost ? parseMoney(cost) : 0
@@ -79,7 +86,7 @@ function ItemForm({ item, cat, onNewCat, onDone }: { item: With<Item> | null; ca
   const save = (e: FormEvent) => {
     e.preventDefault(); setTried(true)
     if (bad.name || bad.price || bad.cost) return
-    const data = { name: name.trim(), categoryId, price: p!, cost: c!, track: ing || track, unit: ing ? unit : undefined, icon: look.icon, image: look.image, cut: look.cut }
+    const data = { name: name.trim(), categoryId, price: p!, cost: c!, track: ing || track, unit: ing ? unit : undefined, hidden: !ing && !seen, icon: look.icon, image: look.image, cut: look.cut }
     if (item) patch('item', item.id, data)
     else { const id = add('item', data); const n = (ing ? amount(qty) : parseInt(qty)) || 0; if (data.track && n > 0) add('move', { itemId: id, qty: n, ts: Date.now(), reason: 'start' }) }
     toast(item ? 'Gespeichert' : ing ? `${data.name} ist angelegt` : `${data.name} ist im Regal`); onDone()
@@ -94,6 +101,7 @@ function ItemForm({ item, cat, onNewCat, onDone }: { item: With<Item> | null; ca
           <Field label="Einkaufspreis" error={tried ? bad.cost : ''} hint={ing ? `Pro ${unit}, kann leer bleiben` : p && c !== null ? `Plus pro Stück: ${money(p - c)}` : 'Für die Plus-Rechnung'}><input inputMode="decimal" value={cost} onChange={e => setCost(e.target.value)} placeholder="0,80" /></Field>
         </div>
         {!ing && <label className="check"><input type="checkbox" checked={track} onChange={e => setTrack(e.target.checked)} /><span>Bestand mitzählen und vorhersagen</span></label>}
+        {!ing && <label className="check"><input type="checkbox" checked={seen} onChange={e => setSeen(e.target.checked)} /><span>Kunden können ihn sehen und bestellen</span></label>}
         {!item && (ing || track) && <Field label={ing ? `Wie viel hast du schon da? (${unit})` : 'Wie viele hast du da?'}><input inputMode={ing ? 'decimal' : 'numeric'} value={qty} onChange={e => setQty(e.target.value.replace(ing ? /[^\d.,]/g : /\D/g, ''))} placeholder={ing ? '5' : '24'} /></Field>}
       </div>
       <LookPicker value={look} onChange={setLook} name={name} color={m.categories.find(c => c.id === categoryId)?.color} />

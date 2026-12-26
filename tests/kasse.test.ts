@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { makeCloud, type Cloud } from '../src/lib/cloud'
 import { derive, heavy } from '../src/lib/model'
-import { addDays, costs, dayStart, forecasts, dayKey, hours, openDays, paidIn, sellers, shopping, topItems, totals, usage, why } from '../src/lib/stats'
+import { addDays, costs, dayStart, forecasts, dayKey, hours, openDays, paidIn, perDay, perHour, sameTime, sellers, shopping, topItems, totals, usage, why } from '../src/lib/stats'
 import type { Row } from '../src/lib/types'
 // @ts-ignore reines JS-Skript
 import { startCloud } from '../scripts/local-cloud.mjs'
@@ -122,6 +122,19 @@ describe('Berechnung', () => {
     expect(h.curve.map(c => c.revenue)).toEqual([500, 0, 750, 250])
     expect(h).toMatchObject({ days: 2, best: { hour: 12 }, worst: { hour: 11 }, first: 630, last: 780 })
   })
+  it('Uhrzeit-Filter: jeder Verkauf zählt in genau einem Zeitraum, auch über Mitternacht und mehrere Tage', () => {
+    const d = dayStart(now), at = (day: number, h: number, min = 0) => new Date(addDays(d, day)).setHours(h, min, 0, 0), s = (ts: number, q: number) => sale(0, q, { ts })
+    const m = derive([item, s(at(-1, 19), 5), s(at(-1, 9), 40), s(at(0, 10), 1), s(at(0, 17, 59), 2), s(at(0, 18), 4), s(at(0, 23, 50), 8), s(at(1, 1, 30), 16), mk('expense', { amount: 300, note: 'x', ts: at(0, 18, 5) })])
+    const sum = (a: number, b: number) => totals(m, a, b).pieces
+    expect([sum(d, at(0, 18)), sum(at(0, 18), addDays(d, 1)), sum(d, addDays(d, 1))]).toEqual([3, 12, 15])
+    expect(totals(m, at(0, 18), at(0, 19)).expenses).toBe(300); expect(totals(m, d, at(0, 18)).expenses).toBe(0)
+    const a = at(0, 18), b = at(1, 2), night = perHour(m, a, b)
+    expect(night.map(x => x.revenue)).toEqual([1000, 0, 0, 0, 0, 2000, 0, 4000]); expect(new Date(night.at(-1)!.from).getHours()).toBe(1)
+    expect(hours(m, a, b)).toMatchObject({ days: 1, first: 18 * 60, last: 25 * 60 + 30, best: { hour: 25 } })
+    expect(perDay(m, at(-1, 12), at(0, 18)).map(x => x.revenue)).toEqual([5 * 250, 3 * 250])
+    expect(sameTime(m, a, addDays(d, 1))).toEqual([[at(-1, 18), d]])
+    expect(why(m, { span: 1, from: a, to: addDays(d, 1) }, addDays(now, 9)).base.revenue).toBe(1250) // nur gestern Abend, nicht gestern früh
+  })
   const offer = (d: object) => mk('offer', { name: 'Aktion', scope: 'all', ids: [], kind: 'percent', value: 20, from: '2026-06-20', until: '2026-06-20', ...d })
   const T = (h: number, min = 0, day = 20) => new Date(2026, 5, day, h, min).getTime()
   it('Aktion gilt nur in ihrem Zeitfenster, auch über Mitternacht', () => {
@@ -225,6 +238,17 @@ describe('Datenbank (echtes Postgres mit supabase/setup.sql)', () => {
     const t = (await a.shopLogin(S, 'Ida', 'Wolf', '1111')).id!
     await expect(a.shopOrder(S, t, id(), [{ id: mehl, qty: 1 }], '', 0)).rejects.toThrow('item_gone')
     await a.shopOrder(S, t, id(), [{ id: brot, qty: 1 }], '', 200)
+  })
+  it('Versteckter Artikel: Kunden sehen und bestellen ihn nicht, nach dem Zeigen wieder', async () => {
+    const S = id(), C = 'VVVVV-VVVVV', brot = id(), tee = id(), B = { name: 'Brot', categoryId: '', price: 200, cost: 0, track: false }; await a.create(S, C)
+    const put = (hidden?: boolean) => a.push(C, [mk('item', { ...B, hidden }, brot)]), names = async () => (await a.shop(S, '') as any).items.map((i: any) => i.name)
+    await a.push(C, [mk('settings', { name: 'V', currency: 'EUR', orders: true }, S), mk('item', { ...B, name: 'Tee' }, tee)]); await put()
+    const t = (await a.shopLogin(S, 'Ida', 'Wolf', '1111')).id!, tag = (await a.shop(S, '')).tag
+    expect(await names()).toEqual(['Brot', 'Tee'])
+    await put(true); expect(await names()).toEqual(['Tee']); expect((await a.shop(S, tag)).tag).not.toBe(tag)
+    await expect(a.shopOrder(S, t, id(), [{ id: tee, qty: 1 }, { id: brot, qty: 1 }], '', 400)).rejects.toThrow('item_gone')
+    expect((await a.pull(C, 0)).rows.find(r => r.id === brot)!.deleted).toBe(false)
+    await put(false); expect(await names()).toEqual(['Brot', 'Tee']); await a.shopOrder(S, t, id(), [{ id: brot, qty: 1 }], '', 200)
   })
   it('Bestellen: Preis und Vorrat prüft die Datenbank, gebucht wird aufs Konto', async () => {
     const S = id(), C = 'QQQQQ-QQQQQ', pizza = id(), geheim = id(), cat = id()

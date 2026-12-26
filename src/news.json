@@ -1,5 +1,14 @@
 [
   {
+    "v": 11,
+    "intern": true,
+    "date": "2026-12-26",
+    "items": [
+      { "icon": "shopping-bags", "title": "Artikel verstecken", "text": "Tippe unter „Artikel“ auf das Auge. Kunden sehen den Artikel dann nicht mehr und können ihn nicht bestellen. In deiner Kasse bleibt er da." },
+      { "icon": "star", "title": "Statistik nach Uhrzeit", "text": "Tippe in der Statistik oder als Admin auf „Uhrzeit“ und wähle ab wann und bis wann. So trennst du zwei Stände, auch über mehrere Tage oder über Mitternacht." }
+    ]
+  },
+  {
     "v": 10,
     "intern": true,
     "date": "2026-12-25",

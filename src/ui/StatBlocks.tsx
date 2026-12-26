@@ -1,16 +1,16 @@
 import { motion } from 'motion/react'
-import { ChevronLeft, ChevronRight, Download, Plus, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Clock3, Download, Plus, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { date, money, num, time } from '../lib/format'
 import type { Model } from '../lib/model'
 import type { Expense, With } from '../lib/types'
-import { addDays, costs, DAY, dayKey, dayStart, keyDay, usage, habits, heat, hours, paidIn, perDay, perHour, sellers, topItems, totals, why } from '../lib/stats'
+import { addDays, costs, DAY, dayKey, dayStart, keyDay, usage, habits, heat, hours, paidIn, perDay, perHour, sameTime, sellers, topItems, totals, why } from '../lib/stats'
 import { Columns, HourLine } from './Chart'
 import { Count, Modal, Pic, Seg } from './base'
 
 export const WD = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag']
 export const PAY = { cash: 'Bar', card: 'Karte', tab: 'Auf Konto' }
-export interface Range { span: number /* Tage */; day: number; from: number; to: number; isToday: boolean; word: string }
+export interface Range { span: number /* Tage */; day: number; from: number; to: number; isToday: boolean; timed: boolean /* Uhrzeit-Filter an */; word: string }
 
 const short = { day: 'numeric', month: 'numeric' } as const
 export function useRange() {
@@ -18,27 +18,35 @@ export function useRange() {
   const [mode, setMode] = useState<1 | 5 | 0>(1), [last, setDay] = useState(today), [own, setOwn] = useState<[string, string]>([dayKey(addDays(today, -2)), dayKey(today)])
   // Eigener Zeitraum: beide Tage zählen ganz mit, vertauschte Daten werden umgedreht
   const [a, b] = own.map(keyDay).sort((x, y) => x - y), day = mode ? last : b, span = mode || Math.round((addDays(b, 1) - a) / DAY)
-  const to = addDays(day, 1), isToday = span === 1 && day === today
-  const range: Range = { span, day, to, from: addDays(to, -span), isToday, word: span === 1 ? (isToday ? 'heute' : 'an diesem Tag') : mode ? `in ${span} Tagen` : `vom ${date(a, short)} bis ${date(b, short)}` }
+  // Uhrzeit: gilt am ersten Tag ab und am letzten Tag bis. Leer heißt ganzer Tag, 23:59 und 0:00 heißen bis Mitternacht.
+  const [clockOn, setClock] = useState(false), [hm, setHm] = useState<[string, string]>(['', '']), timeOk = clockOn && mode !== 5
+  const [t0, t1] = timeOk ? hm : ['', ''], till = t1 === '23:59' || t1 === '00:00' ? '' : t1, timed = !!(t0 && t0 !== '00:00' || till)
+  const at = (d: number, t: string) => { const [h, min] = t.split(':').map(Number); return new Date(d).setHours(h, min, 0, 0) }
+  const isToday = span === 1 && day === today, first = addDays(day, 1 - span), from = t0 ? at(first, t0) : first
+  const end = till ? at(day, till) : addDays(day, 1), night = end <= from, to = night ? at(addDays(day, 1), till) : end // 20 bis 2 Uhr geht über Mitternacht
+  const h = (t: string) => t.replace(/^0/, ''), hours = !timed ? '' : till ? ` von ${h(t0 || '0:00')} bis ${h(till)} Uhr` : ` ab ${h(t0)} Uhr`
+  const range: Range = { span, day, to, from, isToday, timed, word: span === 1 ? (isToday ? 'heute' : 'an diesem Tag') + hours : mode ? `in ${span} Tagen` : `vom ${date(a, short)}${t0 && timed ? `, ${h(t0)} Uhr,` : ''} bis ${date(b, short)}${till ? `, ${h(till)} Uhr` : ''}` }
   const bar = <>
     <Seg label="Zeitraum" value={mode} onChange={setMode} options={[[1, 'Tag'], [5, '5 Tage'], [0, 'Von – bis']]} />
     {!mode ? <div className="fromto">{(['Von', 'Bis'] as const).map((l, i) => <label key={l}><span>{l}</span><input type="date" value={own[i]} max={dayKey(today)} onChange={e => { const v = e.target.value; if (/^20\d\d-/.test(v)) setOwn(o => (i ? [o[0], v] : [v, o[1]])) }} /></label>)}</div> : <div className="daynav"><button className="round" aria-label={span === 1 ? 'Tag zurück' : '5 Tage zurück'} onClick={() => setDay(addDays(day, -span))}><ChevronLeft size={20} /></button><b>{isToday ? 'Heute' : span === 1 ? date(day) : `${date(range.from, short)} bis ${date(day, short)}`}</b><button className="round" aria-label={span === 1 ? 'Tag vor' : '5 Tage vor'} disabled={day === today} onClick={() => setDay(Math.min(today, addDays(day, span)))}><ChevronRight size={20} /></button></div>}
+    {mode !== 5 && (clockOn ? <div className="fromto clock" role="group" aria-label="Uhrzeit">{(['Ab', 'Bis'] as const).map((l, i) => <label key={l}><span>{l}</span><input type="time" autoFocus={!i} aria-label={`${l} Uhrzeit`} value={hm[i]} onChange={e => { const v = e.target.value; setHm(o => (i ? [o[0], v] : [v, o[1]])) }} /></label>)}<button className="round" aria-label="Uhrzeit-Filter ausschalten" title="Ganzer Tag" onClick={() => { setClock(false); setHm(['', '']) }}><X size={20} /></button>
+      {timed && <small role="status">{span > 1 ? `Zeigt alles ${range.word}` : night ? `Bis ${h(till)} Uhr am nächsten Tag` : ''}</small>}</div> : <button className="btn" onClick={() => setClock(true)}><Clock3 size={18} />Uhrzeit</button>)}
   </>
   return [range, bar] as const
 }
 interface P { m: Model; r: Range }
 
 export function Hero({ m, r }: P) {
-  const { span, day, from, to, isToday } = r, t = totals(m, from, to), goal = m.settings.goal
+  const { span, from, to, isToday, timed } = r, t = totals(m, from, to), goal = m.settings.goal
   // Vergleich: bei einem Tag der Schnitt der letzten 7 Verkaufstage davor, sonst der gleich lange Zeitraum davor
-  const before = span === 1 ? [...new Set(m.valid.filter(s => s.ts < day).map(s => dayStart(s.ts)))].slice(0, 7).map(d => totals(m, d, addDays(d, 1)).plus) : [totals(m, addDays(from, -span), addDays(Math.min(to, Date.now()), -span)).plus]
+  const before = span === 1 ? sameTime(m, from, to).map(w => totals(m, ...w).plus) : [totals(m, addDays(from, -span), addDays(Math.min(to, Date.now()), -span)).plus]
   const base = before.length ? before.reduce((a, b) => a + b, 0) / before.length : 0
   const diff = base > 0 && !isToday ? Math.round((t.plus - base) / base * 100) : null
   return (
     <section className="hero">
-      <div><span>{span === 1 ? (isToday ? 'Plus heute' : 'Plus an diesem Tag') : `Plus ${r.word}`}</span><strong className={t.plus < 0 ? 'neg' : ''}><Count value={t.plus} format={money} /></strong>
-        <p>{diff !== null ? `${diff >= 0 ? '▲' : '▼'} ${Math.abs(diff)} % ${span === 1 ? 'gegenüber deinem Schnitt' : `gegenüber den ${span} Tagen davor`}` : isToday && base > 0 ? `Dein Schnitt liegt bei ${money(base)} pro Verkaufstag` : 'Umsatz minus Ausgaben'}</p></div>
-      {goal > 0 && span === 1 && <div className="ring" role="img" aria-label={`${Math.round(t.revenue / goal * 100)} Prozent vom Tagesziel`}><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" /><motion.circle className="fg" cx="50" cy="50" r="42" initial={{ pathLength: 0 }} animate={{ pathLength: Math.min(1, t.revenue / goal) }} transition={{ duration: 1, ease: 'easeOut' }} /></svg><b>{Math.round(t.revenue / goal * 100)} %</b><small>Tagesziel</small></div>}
+      <div><span>{`Plus ${r.word}`}</span><strong className={t.plus < 0 ? 'neg' : ''}><Count value={t.plus} format={money} /></strong>
+        <p>{diff !== null ? `${diff >= 0 ? '▲' : '▼'} ${Math.abs(diff)} % ${span === 1 ? 'gegenüber deinem Schnitt' : `gegenüber den ${span} Tagen davor`}` : isToday && base > 0 ? `Dein Schnitt liegt bei ${money(base)} ${timed ? 'um diese Uhrzeit' : 'pro Verkaufstag'}` : 'Umsatz minus Ausgaben'}</p></div>
+      {goal > 0 && span === 1 && !timed && <div className="ring" role="img" aria-label={`${Math.round(t.revenue / goal * 100)} Prozent vom Tagesziel`}><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" /><motion.circle className="fg" cx="50" cy="50" r="42" initial={{ pathLength: 0 }} animate={{ pathLength: Math.min(1, t.revenue / goal) }} transition={{ duration: 1, ease: 'easeOut' }} /></svg><b>{Math.round(t.revenue / goal * 100)} %</b><small>Tagesziel</small></div>}
       <dl>
         <div><dt>Umsatz</dt><dd><Count value={t.revenue} format={money} /></dd></div>
         <div><dt>Ausgaben</dt><dd>{t.goods + t.expenses > 0 && '−'}{money(t.goods + t.expenses)}</dd>{t.goods + t.expenses > 0 && <small>Verkaufte Ware {money(t.goods)}{t.expenses > 0 && <><br />Neu und Sonstiges {money(t.expenses)}</>}</small>}</div>
@@ -71,9 +79,9 @@ export function Costs({ m, r, onNew, onDelete }: P & { onNew?: () => void; onDel
   </section>
 }
 export function Verlauf({ m, r }: P) {
-  const { span, day, from, to, word } = r, chart = span === 1 ? perHour(m, day) : perDay(m, from, to)
+  const { span, from, to, word } = r, chart = span === 1 ? perHour(m, from, to) : perDay(m, from, to)
   return <section className="card span2"><h2>{span === 1 ? 'Verlauf nach Stunden' : 'Verlauf nach Tagen'}</h2>
-    {chart.some(b => b.revenue || b.plus) ? <Columns key={from + '-' + span} data={chart} title={`Umsatz und Plus ${word}`} label={(b, long) => (span === 1 ? `${new Date(b.from).getHours()}${long ? ' bis ' + (new Date(b.from).getHours() + 1) : ''} Uhr` : date(b.from, long ? undefined : { day: 'numeric', month: 'numeric' }))} /> : <p className="muted">Keine Verkäufe {word}.</p>}
+    {chart.some(b => b.revenue || b.plus) ? <Columns key={from + '-' + to} data={chart} title={`Umsatz und Plus ${word}`} label={(b, long) => (span === 1 ? `${new Date(b.from).getHours()}${long ? ' bis ' + (new Date(b.from).getHours() + 1) : ''} Uhr` : date(b.from, long ? undefined : { day: 'numeric', month: 'numeric' }))} /> : <p className="muted">Keine Verkäufe {word}.</p>}
   </section>
 }
 export const Bar = ({ v, max, i = 0, title }: { v: number; max: number; i?: number; title?: string }) => (
@@ -140,18 +148,18 @@ export function Why({ m, r, stalls }: P & { stalls?: { id: string; name: string;
   const per = (rev: number, c: number) => (c ? rev / c : 0)
   return <section className="card span2 why"><h2>Woran lag es?</h2><p className="lead">{text}</p>
     {list.length > 0 && w.cur.count + w.cur.expenses > 0 && <ul className="rows">{list.map(x => <li key={x.k}><Pic look={x.look} name={x.name} size={36} /><div className="grow"><b>{x.name}</b><small>{x.text}</small></div><strong className={x.amount > 0 ? 'paid' : 'owe'}>{x.amount > 0 ? '+' : '−'}{money(Math.abs(x.amount))}</strong></li>)}</ul>}
-    {w.hasBase && w.cur.count > 0 && <p className="muted small">{num(w.cur.count)} Verkäufe statt sonst {n(w.base.count)}, pro Verkauf {money(per(w.cur.revenue, w.cur.count))} statt {money(per(w.base.revenue, w.base.count))}. „Sonst“ heißt: {r.span === 1 ? `Schnitt der letzten Verkaufstage${r.isToday ? ' bis zur gleichen Uhrzeit' : ''}` : `die ${r.span} Tage davor`}.</p>}
+    {w.hasBase && w.cur.count > 0 && <p className="muted small">{num(w.cur.count)} Verkäufe statt sonst {n(w.base.count)}, pro Verkauf {money(per(w.cur.revenue, w.cur.count))} statt {money(per(w.base.revenue, w.base.count))}. „Sonst“ heißt: {r.span === 1 ? `Schnitt der letzten Verkaufstage${r.timed ? ' zur gleichen Uhrzeit' : r.isToday ? ' bis zur gleichen Uhrzeit' : ''}` : `die ${r.span} Tage davor`}.</p>}
     {stalls && stalls.length > 1 && <dl className="reasons">{stalls.map(s => <div key={s.id}><dt>{s.name}</dt><dd>{verdict(s.model, r).text}</dd></div>)}</dl>}
   </section>
 }
-const clock = (min: number) => `${Math.floor(min / 60)}:${String(Math.floor(min % 60)).padStart(2, '0')}`
+const clock = (min: number) => `${Math.floor(min / 60) % 24}:${String(Math.floor(min % 60)).padStart(2, '0')}`
 export function Hours({ m, r, stalls }: P & { stalls: { id: string; name: string; model: Model }[] }) {
   const h = hours(m, r.from, r.to)
   return <section className="card full"><h2>Zu welcher Uhrzeit läuft es?</h2>
     {!h ? <p className="muted">Keine Verkäufe {r.word}.</p> : <>
-      <HourLine key={r.from + '-' + r.span} data={h.curve} />
+      <HourLine key={r.from + '-' + r.to} data={h.curve} />
       <div className="tablewrap"><table className="work"><thead><tr><th>Stand</th><th>{r.span === 1 ? 'Gearbeitet' : 'Gearbeitet (Ø)'}</th><th>Viel los</th><th>Wenig los</th><th>Verkaufstage</th></tr></thead><tbody>
-        {stalls.map(s => { const x = hours(s.model, r.from, r.to); return <tr key={s.id}><td><b>{s.name}</b></td>{x ? <><td>{clock(x.first)} bis {clock(x.last)}</td><td>{x.best.hour} bis {x.best.hour + 1} Uhr</td><td>{x.curve.length > 1 ? `${x.worst.hour} bis ${x.worst.hour + 1} Uhr` : '–'}</td><td>{x.days}</td></> : <td colSpan={4}>Keine Verkäufe</td>}</tr> })}
+        {stalls.map(s => { const x = hours(s.model, r.from, r.to); return <tr key={s.id}><td><b>{s.name}</b></td>{x ? <><td>{clock(x.first)} bis {clock(x.last)}</td><td>{x.best.hour % 24} bis {x.best.hour % 24 + 1} Uhr</td><td>{x.curve.length > 1 ? `${x.worst.hour % 24} bis ${x.worst.hour % 24 + 1} Uhr` : '–'}</td><td>{x.days}</td></> : <td colSpan={4}>Keine Verkäufe</td>}</tr> })}
       </tbody></table></div>
       <p className="muted small">Gearbeitet heißt: vom ersten bis zum letzten Verkauf.{h.days > 1 ? ' Die Linie zeigt den Schnitt pro Verkaufstag.' : ''}</p></>}
   </section>

@@ -61,7 +61,7 @@ export function HourLine({ data }: { data: { hour: number; revenue: number; coun
   const x = (i: number) => (data.length > 1 ? L + gap * i : (L + w) / 2)
   const vals = data.map(d => d.revenue), hi = vals.indexOf(Math.max(...vals)), lo = vals.indexOf(Math.min(...vals))
   const path = data.map((d, i) => `${i ? 'L' : 'M'}${x(i)},${y(d.revenue)}`).join('')
-  const every = Math.max(1, Math.ceil(46 / (gap || 99))), name = (h: number) => `${h} bis ${h + 1} Uhr`, cur = on === null ? null : data[on]
+  const every = Math.max(1, Math.ceil(46 / (gap || 99))), name = (h: number) => `${h % 24} bis ${h % 24 + 1} Uhr`, cur = on === null ? null : data[on]
   const mark = (i: number, t: string, up: boolean) => <text className="mark" x={Math.min(Math.max(x(i), L + 20), w - 24)} y={y(vals[i]) + (up ? -12 : vals[i] > max * 0.15 ? 22 : -12)} textAnchor="middle">{t}</text>
   return <div className="chart">
     <div className="legend"><span className="muted">Umsatz pro Stunde</span><button className="link" onClick={() => setTable(!table)}>{table ? 'Als Diagramm' : 'Als Tabelle'}</button></div>
@@ -73,7 +73,7 @@ export function HourLine({ data }: { data: { hour: number; revenue: number; coun
         {on !== null && <line x1={x(on)} x2={x(on)} y1={T} y2={H - B} className="axis" />}
         <path d={`${path}V${y(0)}H${x(0)}Z`} fill="var(--plus)" opacity={0.12} />
         <motion.path key={path} d={path} fill="none" stroke="var(--plus)" strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.9, ease: 'easeOut' }} />
-        {data.map((d, i) => <g key={d.hour}>{(i === hi || i === lo || i === on) && <circle cx={x(i)} cy={y(d.revenue)} r={5} fill="var(--plus)" stroke="var(--card)" strokeWidth={2} />}{i % every === 0 && <text x={x(i)} y={H - 6} textAnchor="middle">{d.hour}</text>}</g>)}
+        {data.map((d, i) => <g key={d.hour}>{(i === hi || i === lo || i === on) && <circle cx={x(i)} cy={y(d.revenue)} r={5} fill="var(--plus)" stroke="var(--card)" strokeWidth={2} />}{i % every === 0 && <text x={x(i)} y={H - 6} textAnchor="middle">{d.hour % 24}</text>}</g>)}
         {mark(hi, 'viel los', true)}{vals[lo] < vals[hi] && mark(lo, 'wenig los', false)}
       </svg>}
       {cur && !table && <div className="tip" style={{ left: Math.min(Math.max(x(on!), 84), w - 84) }}><b>{name(cur.hour)}</b><span>Umsatz<em>{money(cur.revenue)}</em></span><span>Verkäufe<em>{num(cur.count, 1)}</em></span></div>}

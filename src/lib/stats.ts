@@ -24,19 +24,18 @@ export function totals(m: Model, from: number, to: number): Totals {
 export interface Bucket { from: number; to: number; revenue: number; plus: number }
 export function perDay(m: Model, from: number, to: number): Bucket[] {
   const out: Bucket[] = []
-  for (let d = from; d < to; d = addDays(d, 1)) { const t = totals(m, d, addDays(d, 1)); out.push({ from: d, to: addDays(d, 1), revenue: t.revenue, plus: t.plus }) }
+  for (let d = dayStart(from); d < to; d = addDays(d, 1)) { const t = totals(m, Math.max(from, d), Math.min(to, addDays(d, 1))); out.push({ from: d, to: addDays(d, 1), revenue: t.revenue, plus: t.plus }) }
   return out
 }
-export function perHour(m: Model, day: number): Bucket[] {
-  const sales = m.valid.filter(s => s.ts >= day && s.ts < addDays(day, 1))
+const hourStart = (t: number) => new Date(t).setMinutes(0, 0, 0)
+export function perHour(m: Model, from: number, to: number): Bucket[] {
+  const sales = m.valid.filter(s => s.ts >= from && s.ts < to)
   if (!sales.length) return []
-  const h = sales.map(s => new Date(s.ts).getHours())
-  const lo = Math.min(...h), hi = Math.max(...h)
-  return Array.from({ length: hi - lo + 1 }, (_, i) => {
-    const d = new Date(day); d.setHours(lo + i)
-    const inHour = sales.filter(s => new Date(s.ts).getHours() === lo + i)
+  const h = sales.map(s => hourStart(s.ts)), lo = Math.min(...h), hi = Math.max(...h)
+  return Array.from({ length: Math.round((hi - lo) / 3600000) + 1 }, (_, i) => {
+    const at = lo + i * 3600000, inHour = sales.filter((_, k) => h[k] === at)
     const revenue = inHour.reduce((a, s) => a + s.total, 0)
-    return { from: d.getTime(), to: d.getTime() + 3600000, revenue, plus: revenue - inHour.reduce((a, s) => a + goods(s), 0) }
+    return { from: at, to: at + 3600000, revenue, plus: revenue - inHour.reduce((a, s) => a + goods(s), 0) }
   })
 }
 
@@ -208,13 +207,20 @@ export function shopping(m: Model, h = planDays(m), now = Date.now()) {
   return { out, soon, skip: all.filter(b => b.no), cost: need.reduce((a, b) => a + b.f.buy * b.f.item.cost, 0), gain: need.reduce((a, b) => a + b.gain, 0), noCost: need.filter(b => b.f.buy && !b.f.item.cost).length }
 }
 
+/** Dieselbe Uhrzeit an den letzten 7 Verkaufstagen davor, zum Vergleichen. */
+export function sameTime(m: Model, from: number, to: number): [number, number][] {
+  const day = dayStart(from)
+  return [...new Set(m.valid.filter(s => s.ts < day).map(s => dayStart(s.ts)))].map((d): [number, number] => { const n = Math.round((d - day) / DAY); return [addDays(from, n), addDays(to, n)] })
+    .filter(([a, b]) => m.valid.some(s => s.ts >= a && s.ts < b)).slice(0, 7)
+}
+
 export interface Reason { text: string; amount: number }
 /** Woran lag es? Zerlegt das Plus in Artikel und Ausgaben, verglichen mit sonst.
  *  Ein Tag wird mit den letzten 7 Verkaufstagen verglichen (heute nur bis zur gleichen Uhrzeit), sonst mit dem Zeitraum davor. */
 export function why(m: Model, r: { span: number; from: number; to: number }, now = Date.now()) {
   const end = Math.min(r.to, Math.max(now, r.from))
   const windows: [number, number][] = r.span === 1
-    ? [...new Set(m.valid.filter(s => s.ts < r.from).map(s => dayStart(s.ts)))].slice(0, 7).map(d => [d, end === r.to ? addDays(d, 1) : d + end - r.from])
+    ? sameTime(m, r.from, r.to).map(([a, b]) => [a, end === r.to ? b : a + end - r.from])
     : [[addDays(r.from, -r.span), addDays(end, -r.span)]]
   const cur = totals(m, r.from, end), old = windows.map(w => totals(m, ...w))
   const hasBase = old.some(t => t.count > 0), n = Math.max(1, windows.length)
@@ -233,11 +239,13 @@ export function why(m: Model, r: { span: number; from: number; to: number }, now
 
 /** Umsatz je Uhrzeit im Schnitt der Verkaufstage, dazu wann der Stand gearbeitet hat (erster bis letzter Verkauf). */
 export function hours(m: Model, from: number, to: number) {
-  const days = new Map<number, { first: number; last: number }>(), sum = Array(24).fill(0) as number[], count = Array(24).fill(0) as number[]
+  // Ein Zeitraum über Mitternacht bleibt ein Verkaufstag: 1 Uhr nachts ist dann Stunde 25
+  const night = to - from <= DAY && dayStart(to - 1) > dayStart(from) ? dayStart(from) : 0
+  const days = new Map<number, { first: number; last: number }>(), sum = Array(48).fill(0) as number[], count = Array(48).fill(0) as number[]
   for (const s of m.valid) if (s.ts >= from && s.ts < to) {
-    const k = dayStart(s.ts), d = days.get(k), t = new Date(s.ts), min = t.getHours() * 60 + t.getMinutes()
-    days.set(k, { first: Math.min(d?.first ?? 1440, min), last: Math.max(d?.last ?? 0, min) })
-    sum[t.getHours()] += s.total; count[t.getHours()]++
+    const k = night || dayStart(s.ts), d = days.get(k), t = new Date(s.ts), h = t.getHours() + (night && dayStart(s.ts) > night ? 24 : 0), min = h * 60 + t.getMinutes()
+    days.set(k, { first: Math.min(d?.first ?? 2880, min), last: Math.max(d?.last ?? 0, min) })
+    sum[h] += s.total; count[h]++
   }
   if (!days.size) return null
   const used = sum.map((_, h) => h).filter(h => count[h]), n = days.size, all = [...days.values()]
